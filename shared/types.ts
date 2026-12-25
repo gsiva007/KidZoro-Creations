@@ -114,12 +114,33 @@ export type CompositionMode =
   | 'cinematic_cutaway'
   | 'presenter_reaction';
 
+export type PresenterLayoutMode = 'split_30_70' | 'pip_corner';
+
 export type PresenterPosition = 'top_right' | 'top_left' | 'bottom_right' | 'bottom_left';
+
+export interface SplitScreenLayoutConfig {
+  aspectRatio: AspectRatio;
+  hostPosition: 'left';
+  hostWidthPercent: number;
+  visualWidthPercent: number;
+  compositionLocked: boolean;
+  hostEnabled: boolean;
+}
+
+export const DEFAULT_SPLIT_SCREEN_CONFIG: SplitScreenLayoutConfig = {
+  aspectRatio: '16:9',
+  hostPosition: 'left',
+  hostWidthPercent: 30,
+  visualWidthPercent: 70,
+  compositionLocked: true,
+  hostEnabled: true,
+};
 
 export interface PresenterPipConfig {
   enabled: boolean;
+  layoutMode?: PresenterLayoutMode;
   position: PresenterPosition;
-  sizePercent: number; // 15 to 30
+  sizePercent: number; // 30% fixed for split_30_70, 15 to 35 for legacy pip_corner
   roundedCorners: boolean;
   borderEnabled: boolean;
   marginPx: number;
@@ -127,11 +148,12 @@ export interface PresenterPipConfig {
 
 export const DEFAULT_PRESENTER_PIP_CONFIG: PresenterPipConfig = {
   enabled: true,
-  position: 'top_right',
-  sizePercent: 20,
-  roundedCorners: true,
+  layoutMode: 'split_30_70',
+  position: 'top_left',
+  sizePercent: 30,
+  roundedCorners: false,
   borderEnabled: true,
-  marginPx: 28,
+  marginPx: 0,
 };
 
 export const PRESENTER_POSITION_LABELS: Record<PresenterPosition, string> = {
@@ -140,6 +162,28 @@ export const PRESENTER_POSITION_LABELS: Record<PresenterPosition, string> = {
   bottom_right: 'Bottom-Right Corner',
   bottom_left: 'Bottom-Left Corner',
 };
+
+export function getCompositionDimensions(
+  aspectRatio: AspectRatio,
+  quality: ExportQuality
+): { width: number; height: number; leftHostWidth: number; rightVisualWidth: number } {
+  let width = 1920;
+  let height = 1080;
+  if (aspectRatio === '9:16') {
+    width = quality === 'high' ? 1080 : 720;
+    height = quality === 'high' ? 1920 : 1280;
+  } else if (aspectRatio === '1:1') {
+    width = quality === 'high' ? 1080 : 720;
+    height = quality === 'high' ? 1080 : 720;
+  } else {
+    width = quality === 'high' ? 1920 : 1280;
+    height = quality === 'high' ? 1080 : 720;
+  }
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+  const leftHostWidth = even(width * 0.3);
+  const rightVisualWidth = width - leftHostWidth;
+  return { width, height, leftHostWidth, rightVisualWidth };
+}
 
 export type ProjectStatus =
   | 'Draft'
@@ -397,14 +441,14 @@ export const DEFAULT_PRESENTER_PHOTOS: DefaultPresenterPhotoAsset[] = [
 
 export const COMPOSITION_LABELS: Record<CompositionMode, string> = {
   presenter_on_camera: 'Presenter Speaking (Full)',
-  presenter_split: 'Host PiP Enabled',
+  presenter_split: 'Split-Screen 30:70 (Host Left)',
   cinematic_cutaway: 'Cinematic B-Roll Only',
-  presenter_reaction: 'Host Reaction PiP',
+  presenter_reaction: 'Host Reaction (Split-Screen Left)',
 };
 
 /**
  * Resolves a scene's effective host-presence mode.
- * Default is ALWAYS Host PiP enabled ('presenter_split', presenterRequired: true)
+ * Default is ALWAYS fixed 30:70 split-screen with Host LEFT enabled ('presenter_split', presenterRequired: true)
  * unless the user explicitly selected 'cinematic_cutaway' or set presenterRequired: false.
  */
 export function resolveSceneHostPresence(
@@ -421,8 +465,8 @@ export function resolveSceneHostPresence(
 }
 
 export function getRecommendedComposition(_sceneNumber: number, _totalScenes: number): CompositionMode {
-  // Default format for every scene across all projects & categories:
-  // 80–85% main cinematic visual with mandatory 15–20% KidZoro Host PiP window.
+  // Global default across all projects & categories:
+  // Fixed 16:9 30:70 split-screen (LEFT 30% KidZoro Host · RIGHT 70% Cinematic Story Visual).
   void _sceneNumber;
   void _totalScenes;
   return 'presenter_split';
@@ -661,10 +705,10 @@ export const SOURCE_LABELS: Record<MediaSourceId, string> = {
 
 export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = {
   duration: 2,
-  language: 'Tamil',
+  language: 'Tanglish',
   scriptStyle: 'Entertaining explanation',
   narrationStyle: 'Natural conversational',
-  aspectRatio: '9:16',
+  aspectRatio: '16:9',
   geminiWorkflow: 'custom_10s',
   clipDurationSeconds: 10,
   includeHostTemplate: true,
@@ -748,6 +792,7 @@ export interface HostPipValidationOptions {
   hostPipEnabled: boolean;
   hostTemplateEnabled?: boolean;
   position?: PresenterPosition;
+  layoutMode?: PresenterLayoutMode;
 }
 
 const HOST_PROHIBITION_PATTERNS: Array<{ re: RegExp; label: string }> = [
@@ -760,8 +805,9 @@ const HOST_PROHIBITION_PATTERNS: Array<{ re: RegExp; label: string }> = [
 ];
 
 /**
- * Validates that a Host PiP-enabled prompt explicitly requires the KidZoro Host in a PiP window,
- * specifies position and approximate size, and contains no contradictory instructions forbidding the host.
+ * Validates that a Host-enabled prompt explicitly requires the KidZoro Host in either
+ * the fixed LEFT 30% split-screen panel (default) or a legacy corner PiP window,
+ * and contains no contradictory instructions forbidding the host.
  */
 export function validateHostPipPrompt(
   promptText: string,
@@ -773,37 +819,52 @@ export function validateHostPipPrompt(
   }
   const text = (promptText || '').trim();
   if (!text) {
-    return { valid: false, errors: ['Prompt is empty — Host PiP instructions are missing.'] };
+    return { valid: false, errors: ['Prompt is empty — KidZoro Host instructions are missing.'] };
   }
 
   for (const { re, label } of HOST_PROHIBITION_PATTERNS) {
     if (re.test(text)) {
-      errors.push(`Contradictory instruction found while Host PiP is enabled: ${label}.`);
+      errors.push(`Contradictory instruction found while KidZoro Host is enabled: ${label}.`);
     }
   }
 
   const lower = text.toLowerCase();
+  const isSplitScreen =
+    options.layoutMode !== 'pip_corner' &&
+    (lower.includes('split-screen') || lower.includes('30%') || options.layoutMode === 'split_30_70');
+
   const hasHostRequirement =
     (lower.includes('section c') || lower.includes('kidzoro host') || lower.includes('host pip')) &&
     (lower.includes('must be visibly present') ||
       lower.includes('visibly present') ||
       lower.includes('reproduce the exact same kidzoro host') ||
       lower.includes('required') ||
+      lower.includes('split-screen') ||
       lower.includes('pip window'));
   if (!hasHostRequirement) {
-    errors.push('Section C must explicitly require the KidZoro Host in a separate PiP window.');
+    errors.push('Section C must explicitly require the KidZoro Host in the fixed LEFT 30% split-screen panel (or legacy PiP window).');
   }
 
-  const pos = options.position || 'top_right';
-  const expectedCorner = pos.replace('_', '-');
-  const hasCorner = lower.includes(expectedCorner) || lower.includes(expectedCorner.replace('-', ' ')) || lower.includes('top-right') || lower.includes('top right');
-  if (!hasCorner) {
-    errors.push(`Host PiP position (${expectedCorner} corner) must be explicitly specified.`);
-  }
-
-  const hasSize = /15[–\-]20\s*%|approximately\s+\d+\s*%/i.test(text);
-  if (!hasSize) {
-    errors.push('Host PiP approximate size (15–20% of the screen) must be specified.');
+  if (isSplitScreen) {
+    const hasLeftPlacement = /\bleft[- ]side\b|\bleft\s+30%|\bhost\s*\(30%\)|\bpanel.*left/i.test(text);
+    if (!hasLeftPlacement) {
+      errors.push('Fixed split-screen must place the KidZoro Host on the LEFT side (30% width).');
+    }
+    const hasWidth = /30\s*%/i.test(text);
+    if (!hasWidth) {
+      errors.push('Fixed split-screen must specify exact 30% host width (and 70% cinematic visual width).');
+    }
+  } else {
+    const pos = options.position || 'top_right';
+    const expectedCorner = pos.replace('_', '-');
+    const hasCorner = lower.includes(expectedCorner) || lower.includes(expectedCorner.replace('-', ' ')) || lower.includes('top-right') || lower.includes('top right');
+    if (!hasCorner) {
+      errors.push(`Host PiP position (${expectedCorner} corner) must be explicitly specified.`);
+    }
+    const hasSize = /15[–\-]20\s*%|approximately\s+\d+\s*%/i.test(text);
+    if (!hasSize) {
+      errors.push('Host PiP approximate size (15–20% of the screen) must be specified.');
+    }
   }
 
   return { valid: errors.length === 0, errors };

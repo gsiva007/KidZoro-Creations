@@ -257,55 +257,110 @@ export function TimelineEditorPage() {
         {/* Preview Monitor with Live 4-Corner Rounded PiP Overlay */}
         <div className="lg:col-span-2 rounded-2xl bg-[#101322] border border-slate-800/80 p-5 space-y-4">
           <div className="relative aspect-video rounded-xl overflow-hidden bg-[#080A12] border border-slate-800 flex items-center justify-center">
-            {previewUrl ? (
-              <video
-                key={previewUrl}
-                src={previewUrl}
-                controls
-                muted={activeAudioConfig.muteClipAudio || activeScene?.uploadedVideoReference?.muted}
-                className="w-full h-full object-contain"
-              />
-            ) : (
-              <div className="text-center text-[#9CA3AF] space-y-2 p-6">
-                <Film className="w-8 h-8 mx-auto opacity-60" />
-                <p className="text-xs">
-                  {activeScene
-                    ? `Scene ${String(activeScene.sceneNumber).padStart(2, '0')} is waiting for Main Cinematic clip`
-                    : 'No scenes available'}
-                </p>
-              </div>
-            )}
+            {activePipConfig.enabled && activePipConfig.layoutMode !== 'pip_corner' ? (
+              <div className="w-full h-full flex">
+                {/* Fixed LEFT 30% KidZoro Host Panel */}
+                <div className="w-[30%] h-full bg-[#101322] border-r border-[#8B5CF6]/50 relative overflow-hidden flex items-center justify-center shrink-0">
+                  {presenterPreviewUrl ? (
+                    <video
+                      key={presenterPreviewUrl}
+                      src={presenterPreviewUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="text-center px-2 space-y-1 text-violet-200/80">
+                      <UserCheck className="w-6 h-6 mx-auto text-[#8B5CF6]" />
+                      <p className="text-[10px] font-semibold leading-tight">KidZoro Host</p>
+                      <p className="text-[9px] text-[#9CA3AF] tabular-nums">LEFT · 30% Fixed</p>
+                    </div>
+                  )}
+                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-semibold text-violet-200 tabular-nums pointer-events-none">
+                    HOST 30%
+                  </span>
+                </div>
 
-            {/* Live Presenter PiP Corner Preview */}
-            {activePipConfig.enabled && (presenterPreviewUrl || previewUrl) && (
-              <div
-                style={{ width: `${activePipConfig.sizePercent}%` }}
-                className={`absolute ${pipPositionClass(activePipConfig.position)} aspect-square overflow-hidden bg-[#080A12]/90 shadow-2xl pointer-events-none ${
-                  activePipConfig.roundedCorners ? 'rounded-2xl' : 'rounded-none'
-                } ${
-                  activePipConfig.borderEnabled ? 'border-2 border-[#8B5CF6]' : 'border border-transparent'
-                }`}
-              >
-                {presenterPreviewUrl ? (
+                {/* Fixed RIGHT 70% Cinematic Story Visual Panel */}
+                <div className="w-[70%] h-full bg-[#080A12] relative overflow-hidden flex items-center justify-center">
+                  {previewUrl ? (
+                    <video
+                      key={previewUrl}
+                      src={previewUrl}
+                      controls
+                      muted={activeAudioConfig.muteClipAudio || activeScene?.uploadedVideoReference?.muted}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="text-center text-[#9CA3AF] space-y-2 p-6">
+                      <Film className="w-8 h-8 mx-auto opacity-60" />
+                      <p className="text-xs">
+                        {activeScene
+                          ? `Scene ${String(activeScene.sceneNumber).padStart(2, '0')} is waiting for RIGHT 70% Cinematic Visual clip`
+                          : 'No scenes available'}
+                      </p>
+                    </div>
+                  )}
+                  <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-semibold text-blue-200 tabular-nums pointer-events-none">
+                    CINEMATIC 70%
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <>
+                {previewUrl ? (
                   <video
-                    key={presenterPreviewUrl}
-                    src={presenterPreviewUrl}
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    className="w-full h-full object-cover"
+                    key={previewUrl}
+                    src={previewUrl}
+                    controls
+                    muted={activeAudioConfig.muteClipAudio || activeScene?.uploadedVideoReference?.muted}
+                    className="w-full h-full object-contain"
                   />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-center px-1.5 text-violet-200/80 bg-[#15182A]/85">
-                    <UserCheck className="w-5 h-5 text-[#8B5CF6] mb-1" />
-                    <span className="text-[9px] font-medium leading-tight">
-                      PiP ({activePipConfig.sizePercent}%)
-                    </span>
-                    <span className="text-[8px] text-[#9CA3AF]">No clip yet</span>
+                  <div className="text-center text-[#9CA3AF] space-y-2 p-6">
+                    <Film className="w-8 h-8 mx-auto opacity-60" />
+                    <p className="text-xs">
+                      {activeScene
+                        ? `Scene ${String(activeScene.sceneNumber).padStart(2, '0')} is waiting for Main Cinematic clip`
+                        : 'No scenes available'}
+                    </p>
                   </div>
                 )}
-              </div>
+
+                {/* Legacy Corner Presenter PiP Preview */}
+                {activePipConfig.enabled && (presenterPreviewUrl || previewUrl) && (
+                  <div
+                    style={{ width: `${activePipConfig.sizePercent}%` }}
+                    className={`absolute ${pipPositionClass(activePipConfig.position)} aspect-square overflow-hidden bg-[#080A12]/90 shadow-2xl pointer-events-none ${
+                      activePipConfig.roundedCorners ? 'rounded-2xl' : 'rounded-none'
+                    } ${
+                      activePipConfig.borderEnabled ? 'border-2 border-[#8B5CF6]' : 'border border-transparent'
+                    }`}
+                  >
+                    {presenterPreviewUrl ? (
+                      <video
+                        key={presenterPreviewUrl}
+                        src={presenterPreviewUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-center px-1.5 text-violet-200/80 bg-[#15182A]/85">
+                        <UserCheck className="w-5 h-5 text-[#8B5CF6] mb-1" />
+                        <span className="text-[9px] font-medium leading-tight">
+                          PiP ({activePipConfig.sizePercent}%)
+                        </span>
+                        <span className="text-[8px] text-[#9CA3AF]">No clip yet</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
 

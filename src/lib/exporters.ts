@@ -111,27 +111,33 @@ export function buildMainScenePromptText(
   const sceneNum = String(scene.sceneNumber).padStart(2, '0');
   const hostPresence = resolveSceneHostPresence(scene);
   const hostEnabled = s.includeHostTemplate !== false && !hostPresence.isBrollOnly;
+  const layoutMode = options.pipConfig?.layoutMode === 'pip_corner' ? 'pip_corner' : 'split_30_70';
   const promptBody = (scene.cinematicPrompt || scene.visualDescription || '').trim();
   const report = validateGeminiPrompt(promptBody, 'main', s, options.referencePhotoCount ?? 0, {
     hostPipEnabled: !hostPresence.isBrollOnly,
     hostTemplateEnabled: s.includeHostTemplate !== false,
-    position: scene.presenterPosition || options.pipConfig?.position || 'top_right',
+    position: scene.presenterPosition || options.pipConfig?.position || 'top_left',
+    layoutMode,
   });
 
   return [
-    `KIDZORO CREATIONS — SCENE ${sceneNum} MAIN CINEMATIC PROMPT (SECTION B)`,
+    layoutMode === 'split_30_70' && hostEnabled
+      ? `KIDZORO CREATIONS — SCENE ${sceneNum} RIGHT-SIDE CINEMATIC VISUAL PROMPT (70% · SECTION B)`
+      : `KIDZORO CREATIONS — SCENE ${sceneNum} MAIN CINEMATIC PROMPT (SECTION B)`,
     `Title: ${project.contentTitle} (${project.category})`,
     `Workflow: ${spec.label} | Duration: ${clipSec}s | Aspect Ratio: ${s.aspectRatio} | ${spec.fps} FPS`,
     `Scene: ${sceneNum} — ${scene.title} (${formatTimecode(scene.startTime)}–${formatTimecode(scene.endTime)})`,
     hostEnabled
-      ? 'NOTE: Main cinematic visuals occupy approximately 80–85% of the vertical frame. No presenter inside the main cinematic visual; the KidZoro Host appears in the separate Section C PiP window.'
+      ? layoutMode === 'split_30_70'
+        ? 'NOTE: Fixed 30:70 split-screen — RIGHT 70% full height is reserved exclusively for this cinematic story visual. Keep no host inside this panel (KidZoro Host stays fixed on the LEFT 30%).'
+        : 'NOTE: Main cinematic visuals occupy approximately 80–85% of the frame. No presenter inside the main cinematic visual; the KidZoro Host appears in the separate Section C PiP window.'
       : 'NOTE: Pure cinematic B-roll scene (no presenter or host in frame).',
     '----------------------------------------------------------------',
     '',
     promptBody,
     '',
     '----------------------------------------------------------------',
-    `Narration Reference (${s.language} — for creator review only; do NOT expect Gemini to speak it):`,
+    `Narration Reference (${s.language} — for creator review only; do NOT alter approved wording):`,
     scene.narration,
     ...(report.warnings.length > 0
       ? ['', 'COMPATIBILITY NOTES:', ...report.warnings.map((w) => `- ${w}`)]
@@ -175,17 +181,18 @@ export function buildHostScenePromptText(
     .join('\n')
     .trim();
 
+  const layoutMode = options.pipConfig?.layoutMode === 'pip_corner' ? 'pip_corner' : 'split_30_70';
   const hostPresence = resolveSceneHostPresence(scene);
   const hostEnabled = s.includeHostTemplate !== false;
   const promptBody = !hostEnabled
     ? 'Global Host Template is disabled for this project — no host clip is required for this scene.'
     : hostPresence.isBrollOnly
       ? 'This scene is explicitly set to Cinematic B-Roll Only — no host clip is required.'
-      : cleanedHost && /reproduce the exact same kidzoro host/i.test(cleanedHost)
+      : cleanedHost && /reproduce the exact same kidzoro host/i.test(cleanedHost) && (layoutMode === 'pip_corner' || /30%|left[- ]side/i.test(cleanedHost))
         ? cleanedHost
         : [
-            buildReusableHostPipInstruction(pipPosition),
-            cleanedHost
+            buildReusableHostPipInstruction(pipPosition, layoutMode),
+            cleanedHost && !/reproduce the exact same kidzoro host/i.test(cleanedHost)
               ? `Delivery: ${stripContradictoryHostPhrases(cleanedHost)}`
               : `Delivery: ${scene.presenterExpression || 'Match emotion of narration'}, steady eye contact, blinking, and ${scene.presenterGesture || 'subtle conversational hand gestures'}.`,
             `Manual reference note (${photoCount} saved locally): ${HOST_MANUAL_ATTACHMENT_REMINDER}`,
@@ -200,14 +207,19 @@ export function buildHostScenePromptText(
           hostPipEnabled: true,
           hostTemplateEnabled: true,
           position: pipPosition,
+          layoutMode,
         });
 
   return [
-    `KIDZORO CREATIONS — SCENE ${sceneNum} PERMANENT HOST PiP PROMPT (SECTION C)`,
+    layoutMode === 'split_30_70'
+      ? `KIDZORO CREATIONS — SCENE ${sceneNum} LEFT-SIDE KIDZORO HOST PROMPT (30% · SECTION C)`
+      : `KIDZORO CREATIONS — SCENE ${sceneNum} PERMANENT HOST PiP PROMPT (SECTION C)`,
     `Title: ${project.contentTitle} (${project.category})`,
     `Workflow: ${spec.label} | Duration: ${clipSec}s | Aspect Ratio: ${s.aspectRatio} | Max Ref Images: ${spec.maxReferenceImages}`,
     `Scene: ${sceneNum} — ${scene.title} (${formatTimecode(scene.startTime)}–${formatTimecode(scene.endTime)})`,
-    `PiP Position: ${pipLabel} corner | Size: Approximately 15–20% of the screen`,
+    layoutMode === 'split_30_70'
+      ? 'Layout: Fixed LEFT-side split-screen panel | Width: Exactly 30% of 16:9 frame at full height'
+      : `PiP Position: ${pipLabel} corner | Size: Approximately 15–20% of the screen`,
     'NOTE: Saved host reference photos live locally in your browser and are NOT auto-attached to Gemini — attach them manually when generating.',
     '----------------------------------------------------------------',
     '',
@@ -271,11 +283,13 @@ export function buildStandaloneScenePromptText(
     .filter(Boolean)
     .join(' — ');
 
+  const layoutMode = options.pipConfig?.layoutMode === 'pip_corner' ? 'pip_corner' : 'split_30_70';
   const promptText = buildConciseScenePrompt({
     projectTitle: project.contentTitle,
     category: project.category,
     media: project.contentMetadata,
     sceneNumber: scene.sceneNumber,
+    sceneTitle: scene.title,
     durationSeconds: clipSec,
     aspectRatio: s.aspectRatio,
     language: s.language,
@@ -288,6 +302,7 @@ export function buildStandaloneScenePromptText(
     audioCue: audioCue || undefined,
     hostPipEnabled: !hostPresence.isBrollOnly,
     hostTemplateEnabled: hostEnabled,
+    layoutMode,
     pipPosition,
     referencePhotoCount: photoCount,
   });
@@ -297,9 +312,10 @@ export function buildStandaloneScenePromptText(
       hostPipEnabled: true,
       hostTemplateEnabled: true,
       position: pipPosition,
+      layoutMode,
     });
     if (!check.valid) {
-      return `${promptText}\n\nHOST PiP VALIDATION WARNINGS:\n${check.errors.map((e) => `- ${e}`).join('\n')}\n`;
+      return `${promptText}\n\nHOST SPLIT-SCREEN VALIDATION WARNINGS:\n${check.errors.map((e) => `- ${e}`).join('\n')}\n`;
     }
   }
   return `${promptText}\n`;
@@ -446,20 +462,21 @@ export async function downloadAllScenePromptsZip(
     `Project: ${project.contentTitle} (${project.projectName})`,
     `Workflow: ${spec.label}`,
     `Total Scenes: ${scenes.length} × ${clipSec} seconds (${project.reviewSettings.duration} minutes)`,
-    `Language: ${project.reviewSettings.language} | Aspect Ratio: ${project.reviewSettings.aspectRatio}`,
+    `Language: ${project.reviewSettings.language} | Aspect Ratio: ${project.reviewSettings.aspectRatio} | Layout: Fixed 30:70 Split-Screen (Host LEFT 30% · Visual RIGHT 70%)`,
     '',
     'FILES INCLUDED:',
     '- Common_Host_Template.txt → Permanent reusable KidZoro Host identity, outfit & studio instructions',
-    '- Scene_XX.txt             → Standalone ready-to-paste prompt for each scene',
+    '- Scene_XX.txt             → Standalone ready-to-paste prompt for each scene (Sections A–E)',
     '- KidZoro_<Title>_Approved_Script.txt → Complete approved narration reference',
     '',
     'SEPARATE LAYER FILES (IN /layers/):',
-    '- KidZoro_<Title>_Scene_XX_Main.txt  → Layer A standalone cinematic visual (NO presenter)',
-    '- KidZoro_<Title>_Scene_XX_Host.txt  → Layer B standalone KidZoro Host clip (attach reference photos)',
+    '- KidZoro_<Title>_Scene_XX_Main.txt  → RIGHT 70% standalone cinematic story visual',
+    '- KidZoro_<Title>_Scene_XX_Host.txt  → LEFT 30% standalone KidZoro Host clip (attach reference photos)',
     '',
     'DOCUMENTED WORKFLOW LIMITATIONS:',
     `- ${spec.limitationsNote}`,
     `- ${spec.supportsNativeAudioNote}`,
+    '- Most AI video generators produce one stream at a time — generate Host (LEFT 30%) and Visual (RIGHT 70%) separately, then combine into a fixed 16:9 30:70 split-screen MP4 via Combine Video (server-side FFmpeg hstack).',
     '- Text instructions alone cannot guarantee exact facial likeness; always attach saved portrait reference photos.',
     '- Generate clips manually in Gemini, then upload them to Combine Video inside KidZoro Creations.',
   ].join('\n');

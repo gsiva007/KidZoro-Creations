@@ -32,6 +32,7 @@ import { getPromptWorkflowSummary } from '../../shared/scenePromptWorkflow.ts';
 import { logStudioEvent } from '../../shared/logger.ts';
 import {
   formatTimecode,
+  getCompositionDimensions,
   type AspectRatio,
   type ExportQuality,
   type Scene,
@@ -48,6 +49,7 @@ export function CombineVideoPage() {
     exportsHistory,
     thumbnails,
     activeAudioConfig,
+    activePipConfig,
     systemStatus,
     updateProject,
     updateScene,
@@ -65,7 +67,7 @@ export function CombineVideoPage() {
   const [uploadingMusic, setUploadingMusic] = useState(false);
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
 
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [quality, setQuality] = useState<ExportQuality>('high');
   const [frameRate, setFrameRate] = useState<24 | 30 | 60>(30);
 
@@ -90,7 +92,7 @@ export function CombineVideoPage() {
 
   useEffect(() => {
     if (activeProject) {
-      setAspectRatio(activeProject.reviewSettings.aspectRatio || '9:16');
+      setAspectRatio(activeProject.reviewSettings.aspectRatio || '16:9');
       setQuality(activeProject.exportQuality || 'high');
       setFrameRate(activeProject.exportFrameRate || 30);
       setNeedsRemerge(false);
@@ -532,6 +534,7 @@ export function CombineVideoPage() {
         fadeInSec: activeAudioConfig.fadeInSec,
         fadeOutSec: activeAudioConfig.fadeOutSec,
         muteClipAudio: false,
+        pip: activePipConfig,
       });
 
       setProgressPct(88);
@@ -763,6 +766,30 @@ export function CombineVideoPage() {
       )}
 
       {/* Output & Optional Background Music Bar */}
+      {aspectRatio === '16:9' && activePipConfig.enabled && activePipConfig.layoutMode !== 'pip_corner' && (() => {
+        const dims = getCompositionDimensions('16:9', quality);
+        return (
+          <div className="rounded-xl bg-[#101322] border border-slate-800/80 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="w-full sm:w-52 shrink-0 aspect-video rounded-lg overflow-hidden border border-slate-700/80 flex bg-[#080A12]">
+              <div className="w-[30%] h-full bg-[#8B5CF6]/20 border-r border-[#8B5CF6]/50 flex flex-col items-center justify-center text-center px-1">
+                <span className="text-[9px] font-semibold text-violet-200 leading-tight">HOST</span>
+                <span className="text-[8px] text-violet-300/80 tabular-nums">30%</span>
+              </div>
+              <div className="w-[70%] h-full bg-[#3B82F6]/15 flex flex-col items-center justify-center text-center px-1">
+                <span className="text-[9px] font-semibold text-blue-200 leading-tight">CINEMATIC VISUAL</span>
+                <span className="text-[8px] text-blue-300/80 tabular-nums">70%</span>
+              </div>
+            </div>
+            <div className="space-y-0.5 text-xs">
+              <p className="font-semibold text-[#F8FAFC]">Fixed 30:70 Split-Screen Layout (16:9 Landscape)</p>
+              <p className="text-[11px] text-[#9CA3AF] tabular-nums">
+                LEFT Host: {dims.leftHostWidth}×{dims.height} (30%) · RIGHT Visual: {dims.rightVisualWidth}×{dims.height} (70%) · Combined via server-side FFmpeg hstack (SAR 1:1)
+              </p>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 rounded-xl bg-[#101322] border border-slate-800/80 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="block space-y-1">
@@ -772,8 +799,8 @@ export function CombineVideoPage() {
               onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
               className="w-full px-3 py-2 rounded-lg bg-[#080A12] border border-slate-700/80 text-xs text-[#F8FAFC]"
             >
-              <option value="9:16">9:16 Portrait ({getExportDimensions('9:16', quality).resolution})</option>
               <option value="16:9">16:9 Landscape ({getExportDimensions('16:9', quality).resolution})</option>
+              <option value="9:16">9:16 Portrait ({getExportDimensions('9:16', quality).resolution})</option>
               <option value="1:1">1:1 Square ({getExportDimensions('1:1', quality).resolution})</option>
             </select>
           </label>

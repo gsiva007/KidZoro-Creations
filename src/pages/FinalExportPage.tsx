@@ -17,6 +17,7 @@ import { WorkflowStepper } from '../components/WorkflowStepper.tsx';
 import { NoProjectPrompt } from '../components/NoProjectPrompt.tsx';
 import { ConfirmModal } from '../components/ConfirmModal.tsx';
 import {
+  getCompositionDimensions,
   PRESENTER_POSITION_LABELS,
   type AspectRatio,
   type ExportQuality,
@@ -44,7 +45,7 @@ export function FinalExportPage() {
     pushToast,
   } = useStudio();
 
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [frameRate, setFrameRate] = useState<24 | 30 | 60>(30);
   const [quality, setQuality] = useState<ExportQuality>('high');
   const [merging, setMerging] = useState(false);
@@ -465,12 +466,17 @@ export function FinalExportPage() {
         <aside className="rounded-2xl bg-[#15182A]/90 border border-slate-800/80 p-6 space-y-5 h-fit">
           <h2 className="font-display text-lg font-semibold text-[#F8FAFC]">Export Settings</h2>
 
-          <div className="rounded-lg bg-[#101322] border border-[#8B5CF6]/30 px-3 py-2.5 text-xs space-y-0.5">
-            <p className="text-[11px] text-[#9CA3AF]">FFmpeg PiP Compositing</p>
+          <div className="rounded-lg bg-[#101322] border border-[#8B5CF6]/30 px-3 py-2.5 text-xs space-y-1">
+            <p className="text-[11px] text-[#9CA3AF]">FFmpeg Video Composition</p>
             <p className="font-medium text-[#F8FAFC] tabular-nums">
-              {activePipConfig.enabled
-                ? `${PRESENTER_POSITION_LABELS[activePipConfig.position]} · ${activePipConfig.sizePercent}%${activePipConfig.borderEnabled ? ' · Bordered' : ''}`
-                : 'Disabled'}
+              {!activePipConfig.enabled
+                ? 'Full-Frame (Host Disabled)'
+                : aspectRatio === '16:9' && activePipConfig.layoutMode !== 'pip_corner'
+                ? (() => {
+                    const d = getCompositionDimensions('16:9', quality);
+                    return `Fixed 30:70 Split-Screen (Host ${d.leftHostWidth}×${d.height} · Visual ${d.rightVisualWidth}×${d.height})`;
+                  })()
+                : `${PRESENTER_POSITION_LABELS[activePipConfig.position]} · ${activePipConfig.sizePercent}%${activePipConfig.borderEnabled ? ' · Bordered' : ''}`}
             </p>
           </div>
 
@@ -481,8 +487,8 @@ export function FinalExportPage() {
               onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
               className="w-full px-3 py-2.5 rounded-lg bg-[#101322] border border-slate-700/80 text-sm text-[#F8FAFC]"
             >
+              <option value="16:9">16:9 Landscape (YouTube · 30:70 Split-Screen)</option>
               <option value="9:16">9:16 Vertical (Shorts / Reels)</option>
-              <option value="16:9">16:9 Landscape (YouTube)</option>
               <option value="1:1">1:1 Square (Feed)</option>
             </select>
           </label>

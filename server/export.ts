@@ -196,7 +196,100 @@ export async function renderFinalMp4(
 
     const normOut = resolveInsideRoot(path.join(safeJobDir, `norm_${String(i).padStart(2, '0')}.mp4`));
     const targetDur = clip.trim10s ? Math.min(10, clipProbe.duration) : clipProbe.duration;
-    const pipEnabled = Boolean(options.pip?.enabled !== false && clip.presenterFilePath);
+    const pipGlobalEnabled = options.pip?.enabled !== false;
+    const layoutMode = options.pip?.layoutMode === 'pip_corner' ? 'pip_corner' : 'split_30_70';
+    const isSplitScreen = pipGlobalEnabled && layoutMode === 'split_30_70' && options.aspectRatio === '16:9';
+    const hasPresenterClip = Boolean(clip.presenterFilePath);
+
+    if (isSplitScreen) {
+      // Fixed 30:70 split-screen: LEFT 30% KidZoro Host · RIGHT 70% Main Cinematic Visual
+      const leftWidth = evenInt(width * 0.3);
+      const rightWidth = width - leftWidth;
+
+      if (hasPresenterClip && clip.presenterFilePath) {
+        const safePip = resolveInsideRoot(clip.presenterFilePath);
+        const pipProbe = await probeMediaFile(safePip);
+        if (!pipProbe.hasVideo || pipProbe.duration <= 0) {
+          throw new Error(`Host split-screen clip #${i + 1} does not contain a valid video stream.`);
+        }
+
+        const usePipAudio = !options.muteClipAudio && !clip.presenterMuted && pipProbe.hasAudio;
+        const useMainAudio = !usePipAudio && !options.muteClipAudio && !clip.muted && clipProbe.hasAudio;
+        const needSilence = !usePipAudio && !useMainAudio;
+
+        const args: string[] = ['-y', '-i', safeInput, '-stream_loop', '-1', '-i', safePip];
+        if (needSilence) {
+          args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+        }
+
+        const filterComplex = [
+          `[1:v]scale=${leftWidth}:${height}:force_original_aspect_ratio=increase,crop=${leftWidth}:${height},setsar=1,fps=${fps},format=yuv420p[host_left]`,
+          `[0:v]scale=${rightWidth}:${height}:force_original_aspect_ratio=increase,crop=${rightWidth}:${height},setsar=1,fps=${fps},format=yuv420p[story_right]`,
+          `[host_left][story_right]hstack=inputs=2[v_out]`,
+        ].join(';');
+
+        args.push('-filter_complex', filterComplex, '-map', '[v_out]');
+        if (usePipAudio) args.push('-map', '1:a:0');
+        else if (useMainAudio) args.push('-map', '0:a:0');
+        else args.push('-map', '2:a:0');
+
+        args.push(
+          '-t', targetDur.toFixed(2),
+          '-c:v', 'libx264',
+          '-preset', 'veryfast',
+          '-crf', crf,
+          '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac',
+          '-b:a', '128k',
+          '-ar', '48000',
+          '-ac', '2',
+          '-shortest',
+          '-movflags', '+faststart',
+          normOut
+        );
+
+        await runCommand('ffmpeg', args, 150_000);
+        normalizedPaths.push(normOut);
+        continue;
+      }
+
+      // No presenter clip uploaded yet for this scene, keep FIXED 30:70 geometry (reserved dark LEFT 30% + RIGHT 70% cinematic)
+      const useMainAudio = !options.muteClipAudio && !clip.muted && clipProbe.hasAudio;
+      const args: string[] = ['-y', '-i', safeInput];
+      if (!useMainAudio) {
+        args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+      }
+      const filterComplex = [
+        `color=c=0x080A12:s=${leftWidth}x${height}:r=${fps},setsar=1,format=yuv420p[host_left]`,
+        `[0:v]scale=${rightWidth}:${height}:force_original_aspect_ratio=increase,crop=${rightWidth}:${height},setsar=1,fps=${fps},format=yuv420p[story_right]`,
+        `[host_left][story_right]hstack=inputs=2[v_out]`,
+      ].join(';');
+
+      args.push('-filter_complex', filterComplex, '-map', '[v_out]');
+      if (useMainAudio) args.push('-map', '0:a:0');
+      else args.push('-map', '1:a:0');
+
+      args.push(
+        '-t', targetDur.toFixed(2),
+        '-c:v', 'libx264',
+        '-preset', 'veryfast',
+        '-crf', crf,
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '128k',
+        '-ar', '48000',
+        '-ac', '2',
+        '-shortest',
+        '-movflags', '+faststart',
+        normOut
+      );
+
+      await runCommand('ffmpeg', args, 150_000);
+      normalizedPaths.push(normOut);
+      continue;
+    }
+
+    const pipEnabled = Boolean(pipGlobalEnabled && hasPresenterClip);
 
     if (pipEnabled && clip.presenterFilePath) {
       const safePip = resolveInsideRoot(clip.presenterFilePath);

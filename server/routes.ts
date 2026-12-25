@@ -591,7 +591,7 @@ router.get('/ai/tts/voices', (_req, res) => {
 router.post('/ai/tts', async (req, res) => {
   const schema = z.object({
     text: z.string().min(3).max(12000),
-    language: z.enum(['Tamil', 'Tanglish', 'English']).default('Tamil'),
+    language: z.enum(['Tamil', 'Tanglish', 'English']).default('Tanglish'),
     voice: z.enum(['Charon', 'Fenrir', 'Puck', 'Kore', 'Zephyr']).default('Charon'),
     style: z.string().max(300).optional(),
   });
@@ -679,7 +679,7 @@ const renderOptionsSchema = z.object({
   projectId: z.string().max(128).optional(),
   expectedSceneCount: z.number().int().min(1).max(30).optional(),
   allPromptsApproved: z.boolean().optional(),
-  aspectRatio: z.enum(['9:16', '16:9', '1:1']).default('9:16'),
+  aspectRatio: z.enum(['9:16', '16:9', '1:1']).default('16:9'),
   quality: z.enum(['standard', 'high']).default('high'),
   frameRate: z.union([z.literal(24), z.literal(30), z.literal(60)]).default(30),
   fadeInSec: z.number().min(0).max(5).default(0.5),
@@ -690,11 +690,12 @@ const renderOptionsSchema = z.object({
   pip: z
     .object({
       enabled: z.boolean().default(true),
-      position: z.enum(['top_right', 'top_left', 'bottom_right', 'bottom_left']).default('top_right'),
-      sizePercent: z.number().min(15).max(35).default(20),
-      roundedCorners: z.boolean().default(true),
+      layoutMode: z.enum(['split_30_70', 'pip_corner']).default('split_30_70'),
+      position: z.enum(['top_right', 'top_left', 'bottom_right', 'bottom_left']).default('top_left'),
+      sizePercent: z.number().min(15).max(35).default(30),
+      roundedCorners: z.boolean().default(false),
       borderEnabled: z.boolean().default(true),
-      marginPx: z.number().min(8).max(96).default(28),
+      marginPx: z.number().min(0).max(96).default(0),
     })
     .optional(),
   clipMeta: z

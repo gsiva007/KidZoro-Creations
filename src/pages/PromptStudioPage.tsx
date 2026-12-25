@@ -989,7 +989,9 @@ export function PromptStudioPage() {
                       <div className="p-4 rounded-lg bg-[#080A12] border border-[#8B5CF6]/35 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-[11px] uppercase tracking-wider text-[#8B5CF6] font-semibold">
-                            Section C · KidZoro Host PiP (15–20% · {PRESENTER_POSITION_LABELS[scene.presenterPosition || activePipConfig.position]})
+                            {activePipConfig.layoutMode === 'pip_corner'
+                              ? `Section C · KidZoro Host PiP (15–20% · ${PRESENTER_POSITION_LABELS[scene.presenterPosition || activePipConfig.position]})`
+                              : 'Section C · Left-Side KidZoro Host (Fixed 30%)'}
                           </p>
                           {scene.presenterPrompt && (
                             <button

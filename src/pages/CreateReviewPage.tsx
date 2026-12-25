@@ -340,8 +340,8 @@ export function CreateReviewPage() {
               onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
               className="w-full px-3 py-2 rounded-lg bg-[#101322] border border-slate-700/80 text-xs text-[#F8FAFC] focus:outline-none focus:border-[#8B5CF6]"
             >
+              <option value="16:9">16:9 Landscape (YouTube · 30:70 Split-Screen)</option>
               <option value="9:16">9:16 Portrait (Shorts/Reels)</option>
-              <option value="16:9">16:9 Landscape (YouTube)</option>
               <option value="1:1">1:1 Square</option>
             </select>
           </label>

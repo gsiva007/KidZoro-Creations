@@ -140,15 +140,15 @@ export interface ToastItem {
 }
 
 const DEFAULT_PREFERENCES: UserPreferences = {
-  defaultLanguage: 'Tamil',
-  defaultAspectRatio: '9:16',
+  defaultLanguage: 'Tanglish',
+  defaultAspectRatio: '16:9',
   defaultDuration: 2,
   defaultScriptStyle: 'Entertaining explanation',
-  defaultPresenterPosition: 'top_right',
-  defaultPresenterSize: 20,
-  defaultVoiceStyle: 'Mature, medium-deep native Tamil male voice',
+  defaultPresenterPosition: 'top_left',
+  defaultPresenterSize: 30,
+  defaultVoiceStyle: 'Mature, medium-deep native Tamil male voice speaking natural Tanglish',
   defaultMusicVolume: 0.14,
-  defaultVisualStyle: 'Cinematic anime-inspired',
+  defaultVisualStyle: 'Cinematic split-screen 30:70',
 };
 
 function sanitizePreferences(parsed?: Partial<UserPreferences> | null): UserPreferences {

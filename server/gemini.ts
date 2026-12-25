@@ -21,6 +21,10 @@ import {
   HOST_MANUAL_ATTACHMENT_REMINDER,
   stripContradictoryHostPhrases,
 } from '../shared/visualPromptTemplate.ts';
+import {
+  extractPronunciationEntries,
+  formatPronunciationInstructions,
+} from '../shared/pronunciation.ts';
 
 export type ScriptAction =
   | 'generate'
@@ -108,7 +112,12 @@ function buildSystemInstruction(settings: ReviewSettings): string {
           '  "ஒரு சாதாரண மனிதருக்கு அசாதாரணமான ஒரு Power கிடைச்சா என்ன நடக்கும்? ஆரம்பத்துல எல்லாமே நல்லதுக்காகத்தான் பயன்படுத்தணும்னு நினைப்பாங்க. ஆனா அந்த Power கொஞ்சம் கொஞ்சமா அவங்களோட எண்ணத்தையே மாற்ற ஆரம்பிச்சா? அங்கதான் கதையோட உண்மையான சுவாரஸ்யம் ஆரம்பிக்குது."',
         ].join('\n')
       : settings.language === 'Tanglish'
-      ? '- Write natural conversational Tanglish (everyday respectful spoken Tamil in clean Roman script blended naturally with English).'
+      ? [
+          '- Write natural conversational Tanglish (everyday respectful spoken Tamil written cleanly in English/Roman letters — NEVER convert Tanglish into Tamil Unicode script).',
+          '- Blend natural Tamil phrasing with crisp English entertainment terms, titles, and character names (e.g., "Indha scene-la", "plot twist", "mind game", "animation quality").',
+          '- Use respectful friendly audience address ("neenga", "ungalukku", "namma", "paarunga") with zero excessive slang.',
+          '- Do not write robotic English-only paragraphs; every sentence should sound like a real Tamil YouTube creator speaking naturally in Tanglish.',
+        ].join('\n')
       : '- Write natural, crisp, engaging spoken English suited for Indian entertainment audiences.',
   ].join('\n');
 }
@@ -604,12 +613,24 @@ function formatCornerLabel(position: PresenterPosition): string {
 export function buildDualLayerCombinedPrompt(
   cinematicPrompt: string,
   presenterPrompt: string,
-  position: PresenterPosition = 'top_right'
+  position: PresenterPosition = 'top_left',
+  layoutMode: 'split_30_70' | 'pip_corner' = 'split_30_70'
 ): string {
   const posLabel = formatCornerLabel(position);
   const posHeading = posLabel.charAt(0).toUpperCase() + posLabel.slice(1);
   if (!presenterPrompt.trim()) {
     return cinematicPrompt.trim().slice(0, 6000);
+  }
+  if (layoutMode === 'split_30_70') {
+    return [
+      'SECTION B — RIGHT-SIDE MAIN CINEMATIC VISUAL (70%)',
+      cinematicPrompt.trim(),
+      '',
+      'SECTION C — LEFT-SIDE KIDZORO HOST (30%)',
+      presenterPrompt.trim(),
+    ]
+      .join('\n')
+      .slice(0, 6000);
   }
   return [
     'SECTION B — MAIN CINEMATIC VISUAL (80–85%)',
@@ -627,7 +648,8 @@ export function ensureCinematicPromptQuality(
   ratioDesc: string,
   clipSec: number,
   workflowShortLabel: string,
-  hostPipEnabled = true
+  hostPipEnabled = true,
+  layoutMode: 'split_30_70' | 'pip_corner' = 'split_30_70'
 ): string {
   let cleaned = rawPrompt
     .trim()
@@ -639,9 +661,15 @@ export function ensureCinematicPromptQuality(
   const parts: string[] = [];
   if (cleaned) parts.push(cleaned);
   if (hostPipEnabled) {
-    parts.push(
-      `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). Main visual fills 80–85% of the frame; keep clean with no presenter inside the main visual (KidZoro Host appears in separate Section C PiP).`
-    );
+    if (layoutMode === 'split_30_70') {
+      parts.push(
+        `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). Main cinematic story visual fills the fixed RIGHT 70% split-screen panel at full height (no static slideshow, no presenter inside the right visual — KidZoro Host stays in the fixed LEFT 30% panel).`
+      );
+    } else {
+      parts.push(
+        `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). Main visual fills 80–85% of the frame; keep clean with no presenter inside the main visual (KidZoro Host appears in separate Section C PiP).`
+      );
+    }
   } else if (!cleaned.toLowerCase().includes(`${clipSec} second`)) {
     parts.push(
       `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). One primary action only. No presenter or host in frame.`
@@ -685,10 +713,11 @@ export function ensurePresenterPromptQuality(
   photoCount: number,
   position: PresenterPosition,
   narration: string,
-  language: ReviewSettings['language'] = 'Tamil',
-  clipSec = 8,
+  language: ReviewSettings['language'] = 'Tanglish',
+  clipSec = 10,
   _maxRefImages = 3,
-  _workflowShortLabel = 'Veo 3.1'
+  _workflowShortLabel = 'Veo 3.1',
+  layoutMode: 'split_30_70' | 'pip_corner' = 'split_30_70'
 ): string {
   void _ratioDesc;
   void _hasReferencePhotos;
@@ -701,7 +730,7 @@ export function ensurePresenterPromptQuality(
     language,
     narration
   ).trim();
-  const parts: string[] = [buildReusableHostPipInstruction(position)];
+  const parts: string[] = [buildReusableHostPipInstruction(position, layoutMode)];
   if (cleaned && !/reproduce the exact same kidzoro host/i.test(cleaned)) {
     parts.push(`Delivery: ${cleaned}`);
   }
@@ -1134,6 +1163,8 @@ export async function regenerateSinglePrompt(params: {
 
   const hostGuidelines = buildHostTemplatePromptGuidelines(profile, presenterRequired);
   const categoryGuidance = getCategoryVisualGuidance(media.category, media);
+  const pronunciationEntries = extractPronunciationEntries(scene.narration, media.title);
+  const pronunciationHint = formatPronunciationInstructions(pronunciationEntries);
   const userPrompt = [
     `TITLE: ${media.title} (${media.category})`,
     media.overview?.trim() ? `STORY OVERVIEW: ${media.overview.trim().slice(0, 320)}` : '',
@@ -1145,6 +1176,7 @@ export async function regenerateSinglePrompt(params: {
     prevTitle ? `PREVIOUS SCENE TITLE: ${prevTitle}` : '',
     prevSceneContext?.trim() ? `PREVIOUS SCENE CONTINUITY: ${prevSceneContext.trim()}` : '',
     nextTitle ? `NEXT SCENE TITLE: ${nextTitle}` : '',
+    pronunciationHint,
     hostGuidelines,
     approvedScript?.trim()
       ? `APPROVED COMPLETE SCRIPT (continuity context ONLY — do NOT include the full script in the prompt and do NOT alter any wording):\n${approvedScript.trim().slice(0, 6000)}`
@@ -1157,23 +1189,25 @@ export async function regenerateSinglePrompt(params: {
   const { text, meta } = await executeWithFallback('video_prompt_generation', {
     systemInstruction: [
       presenterRequired
-        ? `You are crafting a concise, visual-first ${clipSec}-second ${ratioDesc} dual-layer video prompt for ${workflow.label} targeting 120–200 total words across Sections A–E.`
-        : `You are crafting a concise, visual-first ${clipSec}-second ${ratioDesc} cinematic video prompt for ${workflow.label} (no presenter in this scene).`,
+        ? `You are crafting a premium cinematic ${clipSec}-second ${ratioDesc} FIXED 30:70 split-screen storytelling video prompt for ${workflow.label}.`
+        : `You are crafting a premium cinematic ${clipSec}-second ${ratioDesc} storytelling video prompt for ${workflow.label} (no host in this scene).`,
       categoryGuidance,
-      'VISUAL-FIRST PRIORITY: Derive every visual directly from the selected scene narration. Show specific relevant characters, meaningful story action, fitting environment/location, camera angle/movement, lighting, and atmosphere. Never default to generic portraits, repeated establishing shots, or unrelated props when the narration describes something new.',
-      'CONTINUITY: When characters continue from the previous scene, preserve recognizable appearance and clothing; when narration moves to a new location, switch the environment appropriately. One continuous shot, one primary action, no multi-shot cuts.',
-      'COPYRIGHT & HONESTY: Generate original cinematic interpretations (do NOT recreate copyrighted footage shot-for-shot or claim official footage). Do not guarantee exact likeness or exact Tamil lip-sync.',
+      'NARRATION-FIRST VISUAL STORYTELLING (SHOW THE EVENT — NOT STATIC PORTRAITS): Before writing cinematicPrompt, mentally extract from the scene narration: (1) exact event happening, (2) active characters, (3) actions/motion, (4) facial reactions/emotion, (5) key objects/props, (6) location, (7) environment/world-building, (8) emotional tone, (9) camera angle & movement, (10) lighting/color grading, (11) subtle VFX/atmosphere, (12) continuity from previous scene, and (13) ending visual state for next scene.',
+      'CINEMATIC QUALITY: Direct fluid character animation, expressive lighting/color grading, layered depth, atmospheric particles/VFX, and purposeful camera choreography. Never produce a static slideshow or generic talking-head portrait.',
+      'CONTINUITY: When characters continue from the previous scene, preserve recognizable appearance and clothing; when narration moves to a new location, update the environment appropriately. One continuous shot, one primary action, no multi-shot cuts.',
+      'COPYRIGHT & HONESTY: Generate original cinematic interpretations (do NOT recreate copyrighted footage shot-for-shot or claim official footage). Do not guarantee exact likeness or exact Tamil/Tanglish lip-sync.',
       presenterRequired
-        ? `COMPOSITION: Main visual 80–85% clean (no presenter inside main visual) + separate rounded ${posLabel} KidZoro Host PiP (15–20%).`
+        ? 'COMPOSITION: FIXED 30:70 split-screen across the entire video — LEFT 30% fixed KidZoro Host panel (full height), RIGHT 70% main cinematic story visual (full height). No resizing, no shifting, no host on right, no story visuals on left.'
         : 'COMPOSITION: Cinematic B-Roll Only (no presenter or host in any part of the scene).',
       presenterRequired
-        ? '1. "cinematicPrompt" (Section B, 60–95 words — HIGHEST PRIORITY): Specific narration-driven characters, action, location, camera angle/movement, lighting and mood. Do NOT write "No presenter or host in frame" or "Pure cinematic B-roll".'
-        : '1. "cinematicPrompt" (Section B, 60–95 words — HIGHEST PRIORITY): Specific narration-driven characters, action, location, camera angle/movement, lighting and mood with NO presenter on screen.',
+        ? '1. "cinematicPrompt" (Section B — RIGHT 70%, 70–105 words — HIGHEST PRIORITY): Describe the live narration-driven event, characters, actions, reactions, props, environment, camera angle/movement, lighting/color grading, VFX/atmosphere, and ending beat. Do NOT write "No presenter or host in frame" or "Pure cinematic B-roll".'
+        : '1. "cinematicPrompt" (Section B, 70–105 words — HIGHEST PRIORITY): Live narration-driven event, characters, actions, reactions, location, camera angle/movement, lighting/color grading, VFX, and ending beat with NO presenter on screen.',
       presenterRequired
-        ? `2. "presenterPrompt" (Section C, 15–30 words ONLY — short delivery cue): Only narration-specific expression, eye contact, blinking, and subtle hand gesture for ${hostLabel}. Do NOT repeat face, hair, hoodie, studio, or PiP instructions (they are appended automatically).`
+        ? `2. "presenterPrompt" (Section C — LEFT 30%, 15–30 words ONLY — short delivery cue): Only narration-specific expression, eye contact, blinking, and subtle hand gesture for ${hostLabel}. Do NOT rewrite or repeat face, hair, hoodie, studio, or split-screen instructions — the exact approved KidZoro Host prompt is appended automatically verbatim.`
         : '2. "presenterPrompt": Empty string "" — no host appears in this scene.',
+      '3. "audioDirection" (Section D): Clear narration prominent above subtle low-volume music and fitting SFX/ambience; preserve English proper-noun pronunciation cues.',
       'Use the complete approved script ONLY as continuity context. Keep narration verbatim in the spoken language without translating.',
-      `End cinematicPrompt cleanly. Negative instructions are handled centrally: ${COMPACT_NEGATIVE_INSTRUCTIONS}`,
+      `Negative instructions are handled centrally: ${COMPACT_NEGATIVE_INSTRUCTIONS}`,
       'Return strictly valid JSON matching the schema.',
     ].join('\n'),
     userPrompt,
@@ -1187,7 +1221,8 @@ export async function regenerateSinglePrompt(params: {
     ratioDesc,
     clipSec,
     workflow.shortLabel,
-    presenterRequired
+    presenterRequired,
+    'split_30_70'
   );
   const presenterPrompt = presenterRequired
     ? ensurePresenterPromptQuality(
@@ -1202,11 +1237,12 @@ export async function regenerateSinglePrompt(params: {
         settings.language,
         clipSec,
         workflow.maxReferenceImages,
-        workflow.shortLabel
+        workflow.shortLabel,
+        'split_30_70'
       )
     : '';
   const legacyCombined = presenterRequired
-    ? buildDualLayerCombinedPrompt(cinematicPrompt, presenterPrompt, presenterPosition)
+    ? buildDualLayerCombinedPrompt(cinematicPrompt, presenterPrompt, presenterPosition, 'split_30_70')
     : cinematicPrompt;
 
   return {

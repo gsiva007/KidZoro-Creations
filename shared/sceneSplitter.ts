@@ -2,7 +2,7 @@ import type { Scene, ScriptLanguage } from './types.ts';
 
 export const DEFAULT_VIDEO_DURATION_MINUTES = 2;
 export const DEFAULT_SCENE_DURATION_SECONDS = 10;
-export const DEFAULT_ASPECT_RATIO = '9:16' as const;
+export const DEFAULT_ASPECT_RATIO = '16:9' as const;
 
 export type LocalSceneDraft = Omit<
   Scene,
