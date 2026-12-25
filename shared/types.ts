@@ -784,8 +784,12 @@ export function validateHostPipPrompt(
 
   const lower = text.toLowerCase();
   const hasHostRequirement =
-    (lower.includes('section c') || lower.includes('permanent kidzoro host') || lower.includes('host pip')) &&
-    (lower.includes('must be visibly present') || lower.includes('visibly present') || lower.includes('required') || lower.includes('pip window'));
+    (lower.includes('section c') || lower.includes('kidzoro host') || lower.includes('host pip')) &&
+    (lower.includes('must be visibly present') ||
+      lower.includes('visibly present') ||
+      lower.includes('reproduce the exact same kidzoro host') ||
+      lower.includes('required') ||
+      lower.includes('pip window'));
   if (!hasHostRequirement) {
     errors.push('Section C must explicitly require the KidZoro Host in a separate PiP window.');
   }

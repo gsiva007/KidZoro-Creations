@@ -253,6 +253,7 @@ export function callRegenerateSceneApi(params: {
   scene: Omit<Scene, 'updatedAt' | 'scriptVersion'>;
   prevTitle?: string;
   nextTitle?: string;
+  prevSceneContext?: string;
   projectId?: string;
   approvedScript?: string;
   visualStyle?: string;

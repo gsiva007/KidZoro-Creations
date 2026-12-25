@@ -15,6 +15,7 @@ import {
   sortScenesSequentially,
   type ScenePromptState,
 } from '../../shared/scenePromptWorkflow.ts';
+import { buildPreviousSceneContinuitySummary } from '../../shared/visualPromptTemplate.ts';
 import { logStudioEvent } from '../../shared/logger.ts';
 import {
   COMPOSITION_LABELS,
@@ -258,6 +259,7 @@ export function SceneBreakdownPage() {
         scene: scenePayload,
         prevTitle: orderedScenes[idx - 1]?.title,
         nextTitle: orderedScenes[idx + 1]?.title,
+        prevSceneContext: buildPreviousSceneContinuitySummary(orderedScenes[idx - 1]),
         approvedScript: activeProject.approvedScript || activeProject.editedScript || '',
         visualStyle: activeProject.reviewSettings.scriptStyle,
         includeHostTemplate: activeProject.reviewSettings.includeHostTemplate !== false,

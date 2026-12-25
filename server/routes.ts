@@ -529,6 +529,7 @@ router.post('/ai/scene-regenerate', async (req, res) => {
     }),
     prevTitle: z.string().max(160).optional(),
     nextTitle: z.string().max(160).optional(),
+    prevSceneContext: z.string().max(500).optional(),
     projectId: z.string().max(128).optional(),
     approvedScript: z.string().max(40000).optional(),
     visualStyle: z.string().max(160).optional(),

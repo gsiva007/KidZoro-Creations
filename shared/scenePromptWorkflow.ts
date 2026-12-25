@@ -163,6 +163,8 @@ export interface ScenePromptContextInput {
   approvedScript?: string;
   prevTitle?: string;
   nextTitle?: string;
+  prevSceneContinuity?: string;
+  categoryVisualGuidance?: string;
   hostTemplateName?: string;
   hostCommonInstructions?: string;
   includeHostTemplate?: boolean;
@@ -182,7 +184,13 @@ export function buildSingleScenePromptContext(input: ScenePromptContextInput): s
     `SCENE ${input.sceneNumber} (${input.startTime}s–${input.endTime}s)`,
   ];
 
+  if (input.categoryVisualGuidance?.trim()) {
+    lines.push(input.categoryVisualGuidance.trim());
+  }
   if (input.prevTitle) lines.push(`PREVIOUS SCENE: ${input.prevTitle}`);
+  if (input.prevSceneContinuity?.trim()) {
+    lines.push(`PREVIOUS SCENE CONTINUITY: ${input.prevSceneContinuity.trim()}`);
+  }
   if (input.nextTitle) lines.push(`NEXT SCENE: ${input.nextTitle}`);
 
   if (input.includeHostTemplate !== false && input.hostCommonInstructions?.trim()) {

@@ -42,6 +42,7 @@ import {
   sortScenesSequentially,
   type ScenePromptState,
 } from '../../shared/scenePromptWorkflow.ts';
+import { buildPreviousSceneContinuitySummary } from '../../shared/visualPromptTemplate.ts';
 import { WorkflowStepper } from '../components/WorkflowStepper.tsx';
 import { NoProjectPrompt } from '../components/NoProjectPrompt.tsx';
 import {
@@ -363,6 +364,7 @@ export function PromptStudioPage() {
         scene: scenePayload,
         prevTitle: orderedScenes[idx - 1]?.title,
         nextTitle: orderedScenes[idx + 1]?.title,
+        prevSceneContext: buildPreviousSceneContinuitySummary(orderedScenes[idx - 1]),
         approvedScript: activeProject.approvedScript || activeProject.editedScript || '',
         visualStyle: activeProject.reviewSettings.scriptStyle,
         includeHostTemplate: activeProject.reviewSettings.includeHostTemplate !== false,

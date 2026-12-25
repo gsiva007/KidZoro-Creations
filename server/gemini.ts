@@ -14,6 +14,13 @@ import {
   type ReviewSettings,
   type Scene,
 } from '../shared/types.ts';
+import {
+  buildReusableHostPipInstruction,
+  COMPACT_NEGATIVE_INSTRUCTIONS,
+  getCategoryVisualGuidance,
+  HOST_MANUAL_ATTACHMENT_REMINDER,
+  stripContradictoryHostPhrases,
+} from '../shared/visualPromptTemplate.ts';
 
 export type ScriptAction =
   | 'generate'
@@ -627,31 +634,20 @@ export function ensureCinematicPromptQuality(
     .replace(/\b10 seconds\b/gi, `${clipSec} seconds`)
     .trim();
   if (hostPipEnabled) {
-    // Strip contradictory B-roll/no-presenter phrases when Host PiP is enabled
-    cleaned = cleaned
-      .replace(/\[SHOT TYPE:\s*CINEMATIC B-ROLL[^\]]*\]/gi, '')
-      .replace(/No presenter or host in (?:the )?frame\.?/gi, '')
-      .replace(/No presenter PiP required\.?/gi, '')
-      .replace(/Pure cinematic B-roll\.?/gi, '')
-      .replace(/No presenter required on screen;?/gi, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
+    cleaned = stripContradictoryHostPhrases(cleaned);
   }
   const parts: string[] = [];
-  if (cleaned) {
-    parts.push(cleaned);
-  }
+  if (cleaned) parts.push(cleaned);
   if (hostPipEnabled) {
     parts.push(
-      `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). Main cinematic visuals occupy approximately 80–85% of the vertical frame. No presenter inside the main cinematic visual. Keep the main visual clean and cinematic (the KidZoro Host appears in the separate Section C PiP window).`
+      `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). Main visual fills 80–85% of the frame; keep clean with no presenter inside the main visual (KidZoro Host appears in separate Section C PiP).`
     );
   } else if (!cleaned.toLowerCase().includes(`${clipSec} second`)) {
-    parts.push(`Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). One primary action only. No presenter or host in frame.`);
+    parts.push(
+      `Single continuous ${clipSec}-second shot (${ratioDesc}, ${workflowShortLabel}). One primary action only. No presenter or host in frame.`
+    );
   }
-  if (!cleaned.toLowerCase().includes('no subtitles')) {
-    parts.push('No subtitles, no readable text, no watermarks, no logos, no distorted anatomy.');
-  }
-  return parts.join('\n\n').slice(0, 2600);
+  return parts.join('\n\n').slice(0, 2200);
 }
 
 function stripStaleSpokenLine(
@@ -683,71 +679,34 @@ function stripStaleSpokenLine(
 export function ensurePresenterPromptQuality(
   rawPrompt: string,
   compositionMode: CompositionMode,
-  ratioDesc: string,
-  hasReferencePhotos: boolean,
-  profile: PresenterProfileConfig,
+  _ratioDesc: string,
+  _hasReferencePhotos: boolean,
+  _profile: PresenterProfileConfig,
   photoCount: number,
   position: PresenterPosition,
   narration: string,
   language: ReviewSettings['language'] = 'Tamil',
   clipSec = 8,
-  maxRefImages = 3,
-  workflowShortLabel = 'Veo 3.1'
+  _maxRefImages = 3,
+  _workflowShortLabel = 'Veo 3.1'
 ): string {
+  void _ratioDesc;
+  void _hasReferencePhotos;
+  void _profile;
+  void _maxRefImages;
+  void _workflowShortLabel;
   if (compositionMode === 'cinematic_cutaway') return '';
-  const hostLabel = profile.name?.trim() || 'KidZoro Host';
   const cleaned = stripStaleSpokenLine(
-    rawPrompt
-      .trim()
-      .replace(/\b10 seconds\b/gi, `${clipSec} seconds`)
-      .replace(/no presenter PiP required\.?/gi, '')
-      .replace(/no presenter or host in (?:the )?frame\.?/gi, '')
-      .replace(/pure cinematic B-roll\.?/gi, ''),
+    stripContradictoryHostPhrases(rawPrompt.trim().replace(/\b10 seconds\b/gi, `${clipSec} seconds`)),
     language,
     narration
   ).trim();
-  const posLabel = formatCornerLabel(position);
-  const posTitle = posLabel.charAt(0).toUpperCase() + posLabel.slice(1);
-  const attachCount = Math.min(maxRefImages, Math.max(1, photoCount));
-  const parts: string[] = [];
-
-  parts.push(
-    hasReferencePhotos
-      ? `[MANUAL REFERENCE ATTACHMENT — Saved locally in Host Template (${photoCount} image${photoCount === 1 ? '' : 's'}). Local photos are NOT automatically attached to Gemini; manually attach up to ${attachCount} ${hostLabel} reference photo(s) with Portrait #1 first as PRIMARY facial identity authority.]`
-      : `[REFERENCE PHOTO REQUIRED — Upload ${hostLabel} portrait reference photo(s) in Host Template and attach them manually in Gemini; text alone cannot guarantee exact facial likeness.]`
-  );
-
-  parts.push(
-    [
-      `- The ${hostLabel} MUST be visibly present in a separate PiP window.`,
-      `- Position: ${posTitle} corner.`,
-      '- Size: Approximately 15–20% of the screen.',
-      `- Preserve the same host identity, outfit and appearance using the supplied reference photos (${profile.appearance ? profile.appearance.trim() : 'exact saved face, hair, skin tone, and signature outfit'}).`,
-      '- Host must visibly speak the scene\'s assigned narration.',
-      '- Include natural facial expressions, eye contact, blinking and conversational hand gestures where visible.',
-      '- Keep the PiP window visible throughout the scene unless a specific transition is necessary.',
-      '- Never replace the host with a random person or a different presenter.',
-    ].join('\n')
-  );
-
-  if (profile.signatureOutfit?.trim()) {
-    parts.push(`Outfit: ${profile.signatureOutfit.trim()} Studio: ${profile.studioEnvironment?.trim() || 'Dark navy KidZoro studio with subtle red/blue accent lighting.'}`);
+  const parts: string[] = [buildReusableHostPipInstruction(position)];
+  if (cleaned && !/reproduce the exact same kidzoro host/i.test(cleaned)) {
+    parts.push(`Delivery: ${cleaned}`);
   }
-
-  if (cleaned && !/MUST be visibly present in a separate PiP window/i.test(cleaned)) {
-    parts.push(cleaned);
-  }
-
-  parts.push(
-    `Single continuous ${clipSec}-second clip (${ratioDesc}, ${workflowShortLabel}). Keep camera simple (static or very gentle push-in). Note: Do not assume exact Tamil lip-sync or automatic PiP composition.`
-  );
-
-  if (narration.trim()) {
-    parts.push(`Spoken line for natural lip-sync & expressions (${language}): "${narration.trim()}"`);
-  }
-
-  parts.push('No subtitles, no readable text, no watermarks, no distorted hands or face.');
-  return parts.join('\n\n').slice(0, 3600);
+  parts.push(`Manual reference note (${photoCount} saved locally): ${HOST_MANUAL_ATTACHMENT_REMINDER}`);
+  return parts.join('\n\n').slice(0, 1800);
 }
 
 const fullSceneArraySchema = {
@@ -1075,6 +1034,7 @@ export async function regenerateSinglePrompt(params: {
   scene: Scene;
   prevTitle?: string;
   nextTitle?: string;
+  prevSceneContext?: string;
   approvedScript?: string;
   visualStyle?: string;
   includeHostTemplate?: boolean;
@@ -1089,6 +1049,7 @@ export async function regenerateSinglePrompt(params: {
     scene,
     prevTitle,
     nextTitle,
+    prevSceneContext,
     approvedScript,
     visualStyle,
     includeHostTemplate = true,
@@ -1172,14 +1133,18 @@ export async function regenerateSinglePrompt(params: {
   };
 
   const hostGuidelines = buildHostTemplatePromptGuidelines(profile, presenterRequired);
+  const categoryGuidance = getCategoryVisualGuidance(media.category, media);
   const userPrompt = [
     `TITLE: ${media.title} (${media.category})`,
+    media.overview?.trim() ? `STORY OVERVIEW: ${media.overview.trim().slice(0, 320)}` : '',
+    categoryGuidance,
     `VISUAL STYLE: ${visualStyle || settings.scriptStyle}`,
     `TARGET WORKFLOW: ${workflow.label} (${clipSec}s, ${settings.aspectRatio})`,
     `SPOKEN LANGUAGE: ${settings.language}`,
     `SCENE ${scene.sceneNumber} (${scene.startTime}s–${scene.endTime}s): ${scene.title}`,
-    prevTitle ? `PREVIOUS: ${prevTitle}` : '',
-    nextTitle ? `NEXT: ${nextTitle}` : '',
+    prevTitle ? `PREVIOUS SCENE TITLE: ${prevTitle}` : '',
+    prevSceneContext?.trim() ? `PREVIOUS SCENE CONTINUITY: ${prevSceneContext.trim()}` : '',
+    nextTitle ? `NEXT SCENE TITLE: ${nextTitle}` : '',
     hostGuidelines,
     approvedScript?.trim()
       ? `APPROVED COMPLETE SCRIPT (continuity context ONLY — do NOT include the full script in the prompt and do NOT alter any wording):\n${approvedScript.trim().slice(0, 6000)}`
@@ -1192,29 +1157,24 @@ export async function regenerateSinglePrompt(params: {
   const { text, meta } = await executeWithFallback('video_prompt_generation', {
     systemInstruction: [
       presenterRequired
-        ? `You are crafting concise standalone ${clipSec}-second ${ratioDesc} DUAL-LAYER prompts for ${workflow.label}.`
-        : `You are crafting concise standalone ${clipSec}-second ${ratioDesc} CINEMATIC prompts for ${workflow.label} (Host Template is DISABLED for this project).`,
+        ? `You are crafting a concise, visual-first ${clipSec}-second ${ratioDesc} dual-layer video prompt for ${workflow.label} targeting 120–200 total words across Sections A–E.`
+        : `You are crafting a concise, visual-first ${clipSec}-second ${ratioDesc} cinematic video prompt for ${workflow.label} (no presenter in this scene).`,
+      categoryGuidance,
+      'VISUAL-FIRST PRIORITY: Derive every visual directly from the selected scene narration. Show specific relevant characters, meaningful story action, fitting environment/location, camera angle/movement, lighting, and atmosphere. Never default to generic portraits, repeated establishing shots, or unrelated props when the narration describes something new.',
+      'CONTINUITY: When characters continue from the previous scene, preserve recognizable appearance and clothing; when narration moves to a new location, switch the environment appropriately. One continuous shot, one primary action, no multi-shot cuts.',
+      'COPYRIGHT & HONESTY: Generate original cinematic interpretations (do NOT recreate copyrighted footage shot-for-shot or claim official footage). Do not guarantee exact likeness or exact Tamil lip-sync.',
       presenterRequired
-        ? `COMPOSITION MODE: ${effectiveCompositionMode} | PiP POSITION: ${posLabel} | SIZE: approximately 15–20% of the screen.`
-        : effectiveIncludeHost
-        ? 'COMPOSITION MODE: cinematic_cutaway (explicitly selected B-Roll Only — NO presenter or host in any part of the scene).'
-        : 'COMPOSITION MODE: Host Template is DISABLED for this project (NO presenter or host in any part of the scene).',
+        ? `COMPOSITION: Main visual 80–85% clean (no presenter inside main visual) + separate rounded ${posLabel} KidZoro Host PiP (15–20%).`
+        : 'COMPOSITION: Cinematic B-Roll Only (no presenter or host in any part of the scene).',
       presenterRequired
-        ? 'Distinguish Section B main cinematic visual (80–85% of vertical frame, clean, no presenter inside the main cinematic visual) and Section C Permanent KidZoro Host PiP (15–20% separate window, top-right corner by default). One primary action per clip, no multi-shot cuts, no readable text:'
-        : 'Describe ONLY the main cinematic visual, camera framing, lighting/style, and scene-specific narration context. One primary action per clip, no multi-shot cuts, no readable text:',
+        ? '1. "cinematicPrompt" (Section B, 60–95 words — HIGHEST PRIORITY): Specific narration-driven characters, action, location, camera angle/movement, lighting and mood. Do NOT write "No presenter or host in frame" or "Pure cinematic B-roll".'
+        : '1. "cinematicPrompt" (Section B, 60–95 words — HIGHEST PRIORITY): Specific narration-driven characters, action, location, camera angle/movement, lighting and mood with NO presenter on screen.',
       presenterRequired
-        ? '1. "cinematicPrompt" (Section B, 60–110 words): Original cinematic visual matching ONLY the selected scene narration segment. Keep the main visual clean and cinematic. Do NOT write "No presenter or host in frame" or "Pure cinematic B-roll".'
-        : '1. "cinematicPrompt" (Section B, 60–110 words): Original cinematic visual matching ONLY the selected scene narration segment with NO presenter on screen.',
-      presenterRequired
-        ? `2. "presenterPrompt" (Section C, 50–90 words, direction only): Mandatory separate PiP window of ${hostLabel} (${posLabel} corner, 15–20% size), visibly speaking the scene narration with natural facial expressions, eye contact, blinking, and conversational hand gestures. Do NOT promise exact Tamil lip-sync and do NOT duplicate the full physical description.`
-        : '2. "presenterPrompt": Empty string "" — no host appears in this scene; do NOT mention a presenter or host.',
-      'Use the complete approved script ONLY as continuity context. Do NOT include the full script in the prompt, and do NOT invent dialogue or rewrite the approved script.',
-      presenterRequired
-        ? 'Fill dynamic scene-specific expressionStart, expressionMid, expressionEnd, eyeAndHeadMovement, speakingIntensity, and presenterGesture matching the exact dialogue.'
-        : 'Leave presenter expression/gesture fields brief or empty since no host appears.',
-      'Keep all visual/camera/lighting/style/technical direction in clear detailed English.',
-      `SPOKEN DIALOGUE LANGUAGE: ${settings.language}. ${settings.language === 'Tamil' ? 'Never translate the host spoken line into English.' : ''}`,
-      'Keep narration unchanged. End prompts with: "No subtitles, no readable text, no watermarks, no distorted anatomy." Return strictly valid JSON.',
+        ? `2. "presenterPrompt" (Section C, 15–30 words ONLY — short delivery cue): Only narration-specific expression, eye contact, blinking, and subtle hand gesture for ${hostLabel}. Do NOT repeat face, hair, hoodie, studio, or PiP instructions (they are appended automatically).`
+        : '2. "presenterPrompt": Empty string "" — no host appears in this scene.',
+      'Use the complete approved script ONLY as continuity context. Keep narration verbatim in the spoken language without translating.',
+      `End cinematicPrompt cleanly. Negative instructions are handled centrally: ${COMPACT_NEGATIVE_INSTRUCTIONS}`,
+      'Return strictly valid JSON matching the schema.',
     ].join('\n'),
     userPrompt,
     expectJson: true,

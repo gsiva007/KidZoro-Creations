@@ -15,6 +15,12 @@ import {
   type Scene,
 } from '../../shared/types.ts';
 import { getApprovedScenesForExport } from '../../shared/scenePromptWorkflow.ts';
+import {
+  buildConciseScenePrompt,
+  buildReusableHostPipInstruction,
+  HOST_MANUAL_ATTACHMENT_REMINDER,
+  stripContradictoryHostPhrases,
+} from '../../shared/visualPromptTemplate.ts';
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -142,11 +148,9 @@ export function buildHostScenePromptText(
   const s = project.reviewSettings;
   const spec = resolveWorkflowSpec(s.geminiWorkflow);
   const clipSec = scene.duration || resolveClipDuration(s.geminiWorkflow, s.clipDurationSeconds);
-  const profile = options.presenterProfile || DEFAULT_PRESENTER_PROFILE;
   const pipPosition = scene.presenterPosition || options.pipConfig?.position || 'top_right';
   const pipLabel = PRESENTER_POSITION_LABELS[pipPosition];
   const photoCount = options.referencePhotoCount ?? 0;
-  const attachMax = Math.min(spec.maxReferenceImages, Math.max(1, photoCount));
   const sceneNum = String(scene.sceneNumber).padStart(2, '0');
 
   const baseHost = (scene.presenterPrompt || '').trim();
@@ -173,30 +177,21 @@ export function buildHostScenePromptText(
 
   const hostPresence = resolveSceneHostPresence(scene);
   const hostEnabled = s.includeHostTemplate !== false;
-  const hostLabel = profile.name?.trim() || 'KidZoro Host';
   const promptBody = !hostEnabled
     ? 'Global Host Template is disabled for this project — no host clip is required for this scene.'
     : hostPresence.isBrollOnly
       ? 'This scene is explicitly set to Cinematic B-Roll Only — no host clip is required.'
-      : cleanedHost ||
-        [
-          `[MANUAL REFERENCE ATTACHMENT — Local photos saved in Host Template (${photoCount}) are NOT automatically attached to Gemini. Attach up to ${attachMax} approved ${hostLabel} reference image(s) manually (portrait photo first as primary facial identity authority).]`,
-          `- The ${hostLabel} MUST be visibly present in a separate PiP window.`,
-          `- Position: ${pipLabel} corner.`,
-          '- Size: Approximately 15–20% of the screen.',
-          `- Preserve the same host identity, outfit and appearance using the supplied reference photos: ${profile.appearance}`,
-          '- Host must visibly speak the scene\'s assigned narration.',
-          '- Include natural facial expressions, eye contact, blinking and conversational hand gestures where visible.',
-          '- Keep the PiP window visible throughout the scene unless a specific transition is necessary.',
-          '- Never replace the host with a random person or a different presenter.',
-          `Outfit: ${profile.signatureOutfit}`,
-          profile.cameraFraming?.trim() ? `Framing: ${profile.cameraFraming.trim()}` : '',
-          `Studio: ${profile.studioEnvironment}`,
-          `Expression: ${scene.presenterExpression || 'Match emotion of narration'}. Eye/Head: ${scene.eyeAndHeadMovement || 'Steady eye contact with natural nods'}. Gesture: ${scene.presenterGesture || 'Subtle natural hand gesture'}.`,
-          `Single continuous ${clipSec}-second chest-up clip (${s.aspectRatio}, ${spec.shortLabel}) for ${pipLabel} PiP overlay. No subtitles, no readable text, no watermarks, no distorted anatomy.`,
-        ]
-          .filter(Boolean)
-          .join('\n\n');
+      : cleanedHost && /reproduce the exact same kidzoro host/i.test(cleanedHost)
+        ? cleanedHost
+        : [
+            buildReusableHostPipInstruction(pipPosition),
+            cleanedHost
+              ? `Delivery: ${stripContradictoryHostPhrases(cleanedHost)}`
+              : `Delivery: ${scene.presenterExpression || 'Match emotion of narration'}, steady eye contact, blinking, and ${scene.presenterGesture || 'subtle conversational hand gestures'}.`,
+            `Manual reference note (${photoCount} saved locally): ${HOST_MANUAL_ATTACHMENT_REMINDER}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n');
 
   const report =
     !hostEnabled || hostPresence.isBrollOnly
@@ -238,216 +233,76 @@ export function buildStandaloneScenePromptText(
   options: ScenePromptExportOptions = {}
 ): string {
   const s = project.reviewSettings;
-  const profile = options.presenterProfile || DEFAULT_PRESENTER_PROFILE;
   const pipPosition = scene.presenterPosition || options.pipConfig?.position || 'top_right';
-  const pipLabel = PRESENTER_POSITION_LABELS[pipPosition];
-  const pipSize = options.pipConfig?.sizePercent ?? 20;
   const photoCount = options.referencePhotoCount ?? 0;
-  const sceneNum = String(scene.sceneNumber).padStart(2, '0');
-  const timeRange = `${formatTimecode(scene.startTime)}–${formatTimecode(scene.endTime)}`;
-  const dialogueHeading =
-    s.language === 'Tamil'
-      ? 'SECTION E — TAMIL SPOKEN DIALOGUE'
-      : s.language === 'Tanglish'
-      ? 'SECTION E — TANGLISH SPOKEN DIALOGUE'
-      : 'SECTION E — SPOKEN DIALOGUE';
-
   const hostPresence = resolveSceneHostPresence(scene);
   const hostEnabled = s.includeHostTemplate !== false;
-  const hostLabel = profile.name?.trim() || 'KidZoro Host';
-  const showHostPip = hostEnabled && !hostPresence.isBrollOnly;
-  const layerADesc = [
-    scene.cinematicPrompt?.trim() ||
-      `Original anime/movie-inspired transformative visuals matching the exact ${s.language} narration for "${scene.title}".`,
-    '',
-    `Visual Description: ${scene.visualDescription}`,
-    `Characters / Subject: ${scene.characterAppearance}`,
-    `Environment: ${scene.environment}`,
-    `Lighting: ${scene.lighting}`,
-    `Atmosphere: ${scene.atmosphere}`,
-    '- Main cinematic visuals occupy approximately 80–85% of the vertical frame.',
-    '- No presenter inside the main cinematic visual.',
-    '- Keep the main visual clean and cinematic.',
-    showHostPip
-      ? `- The ${hostLabel} appears in the separate Section C PiP window (${pipLabel} corner, 15–20% of the screen).`
-      : '- This scene is explicitly configured with no presenter in frame.',
-    'STRICT RULE: Do NOT recreate copyrighted footage shot-for-shot.',
+  const clipSec = scene.duration || resolveClipDuration(s.geminiWorkflow, s.clipDurationSeconds);
+
+  const mainVisualParts: string[] = [];
+  if (scene.cinematicPrompt?.trim()) {
+    mainVisualParts.push(scene.cinematicPrompt.trim());
+  } else {
+    const fallback = [
+      scene.visualDescription?.trim(),
+      scene.characterAppearance?.trim(),
+      scene.environment?.trim(),
+      scene.cameraAngle?.trim(),
+      scene.cameraMovement?.trim(),
+      scene.lighting?.trim(),
+    ]
+      .filter(Boolean)
+      .join('. ');
+    if (fallback) mainVisualParts.push(fallback);
+  }
+
+  const hostActionCue = [
+    scene.presenterExpression?.trim(),
+    scene.eyeAndHeadMovement?.trim(),
+    scene.presenterGesture?.trim(),
   ]
     .filter(Boolean)
-    .join('\n');
+    .join(', ');
 
-  const cleanPresenterLayerPrompt = (() => {
-    const raw = (scene.presenterPrompt || '').trim();
-    const safeNarration = (scene.narration || '').trim();
-    if (!raw) return safeNarration ? `Spoken line for natural lip-sync & expressions (${s.language}): "${safeNarration}"` : '';
-    const filtered = raw
-      .split('\n')
-      .filter((line) => {
-        const t = line.trim();
-        if (/^spoken\s+(line|dialogue)\s+for\s+natural\s+lip-sync/i.test(t)) return false;
-        if (/^host\s+(spoken\s+)?dialogue\s*:/i.test(t)) return false;
-        return true;
-      })
-      .map((line) => {
-        const cleaned = showHostPip
-          ? line
-              .replace(/no presenter or host in (?:the )?frame\.?/gi, '')
-              .replace(/no presenter PiP required\.?/gi, '')
-              .replace(/pure cinematic B-roll\.?/gi, '')
-          : line;
-        return s.language === 'Tamil' && safeNarration
-          ? cleaned.replace(
-              /((?:saying|speaks?|speaking|delivers?|delivering|lip-syncing|line|dialogue)[:\s]*["“])([^"”]{20,})(["”])/gi,
-              (full, prefix: string, quoted: string, suffix: string) =>
-                /[\u0B80-\u0BFF]/.test(quoted) ? full : `${prefix}${safeNarration}${suffix}`
-            )
-          : cleaned;
-      })
-      .filter((l) => l.trim().length > 0)
-      .join('\n')
-      .trim();
-    const spokenSync = safeNarration
-      ? `Spoken line for natural lip-sync & expressions (${s.language}): "${safeNarration}"`
-      : '';
-    return [filtered, spokenSync].filter(Boolean).join('\n\n');
-  })();
-
-  const layerBDesc = !hostEnabled
-    ? 'Global Host Template is disabled for this project — generate main cinematic visual only.'
-    : hostPresence.isBrollOnly
-      ? 'This scene is explicitly set to Cinematic B-Roll Only — no presenter PiP window.'
-      : [
-          `- The ${hostLabel} MUST be visibly present in a separate PiP window.`,
-          `- Position: ${pipLabel} corner.`,
-          `- Size: Approximately ${pipSize >= 15 && pipSize <= 20 ? `${pipSize}% (15–20% range)` : '15–20%'} of the screen.`,
-          `- Preserve the same host identity, outfit and appearance using the supplied reference photos (${photoCount > 0 ? `${photoCount} saved locally in Host Template — attach manually in Gemini` : 'upload in Host Template and attach manually in Gemini'}).`,
-          '- Host must visibly speak the scene\'s assigned narration.',
-          '- Include natural facial expressions, eye contact, blinking and conversational hand gestures where visible.',
-          '- Keep the PiP window visible throughout the scene unless a specific transition is necessary.',
-          '- Never replace the host with a random person or a different presenter.',
-          `Studio Environment: ${profile.studioEnvironment}`,
-          `Outfit: ${profile.signatureOutfit}`,
-          profile.cameraFraming?.trim()
-            ? `Camera Framing: ${profile.cameraFraming.trim()}`
-            : 'Framing: Clean chest-up talking-head studio shot with clear face visibility.',
-          profile.personalityStyle?.trim()
-            ? `Personality & Presentation Style: ${profile.personalityStyle.trim()}`
-            : '',
-          '',
-          cleanPresenterLayerPrompt ? `Detailed Section C Direction:\n${cleanPresenterLayerPrompt}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
-
-  const identityLock = !hostEnabled
-    ? 'Host Template is disabled for this project. Do NOT insert a presenter or host identity lock.'
-    : hostPresence.isBrollOnly
-    ? 'This scene is explicitly set to Cinematic B-Roll Only — no host identity lock required.'
-    : [
-        `MANUAL REFERENCE PHOTO ATTACHMENT: Locally stored host reference photos (${photoCount} saved in this browser) are NOT automatically attached to Gemini. Manually attach ${photoCount > 0 ? `your approved ${hostLabel} portrait reference photo(s)` : `your approved ${hostLabel} portrait reference photo`} as the ONLY authority for facial identity.`,
-        'SECONDARY GUIDE: Manually attach the Character Turnaround / Brand Board (KidZoro_Host_Character_Turnaround_Board.png) strictly for poses, expressions, body posture, camera angles, outfit, hand gestures, and studio setup.',
-        `Permanent Host Description: ${profile.appearance}`,
-        profile.additionalInstructions?.trim()
-          ? `Additional Reusable Instructions: ${profile.additionalInstructions.trim()}`
-          : '',
-        'CRITICAL RULES: Never generate a different person. Do not beautify, redesign, age, or reinterpret the face. Preserve exact facial proportions, eyes, nose, lips, beard, moustache, curly black hairstyle, and warm medium-brown Indian skin tone across every scene. Text descriptions alone cannot guarantee exact facial likeness.',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-  const expressionsBlock = [
-    `Overall Expression: ${scene.presenterExpression || 'Match the exact emotional tone of Section E.'}`,
-    `Starting Expression (0–3s): ${scene.expressionStart || scene.presenterExpression || 'Attentive, natural welcoming focus.'}`,
-    `Mid-Scene Expression (3–7s): ${scene.expressionMid || scene.presenterExpression || 'Expressive reaction matching the key point.'}`,
-    `Ending Expression (7–10s): ${scene.expressionEnd || 'Smooth composed transition ready for next scene.'}`,
-    `Eye & Head Movement: ${scene.eyeAndHeadMovement || 'Steady eye contact with natural blinking, eyebrow emphasis, and subtle head nods.'}`,
-    `Hand Gestures: ${scene.presenterGesture || 'Natural conversational hand gestures matching spoken emphasis.'}`,
-    `Speaking Intensity: ${scene.speakingIntensity || 'Warm, charming, respectful conversational energy.'}`,
-  ].join('\n');
-
-  const voiceAudioBlock = [
-    `Voice Profile: ${profile.voiceProfile}`,
-    'Narration Mix: Keep narration crystal clear, warm, and prominent throughout the 10 seconds.',
-    'Background Music Mix: Subtle and significantly lower than narration (target 12–18%).',
-    scene.musicDirection ? `Music Direction: ${scene.musicDirection}` : '',
-    scene.audioDirection ? `Audio Notes: ${scene.audioDirection}` : '',
-    'Honest Note: Generating a text prompt does not automatically generate synced voice audio or lip-synced video inside this app.',
+  const audioCue = [
+    scene.audioDirection?.trim() || `Clear ${s.language} narration`,
+    scene.musicDirection?.trim(),
   ]
     .filter(Boolean)
-    .join('\n');
+    .join(' — ');
 
-  const cameraAnimationBlock = [
-    `Camera Angle: ${scene.cameraAngle}`,
-    `Camera Movement: ${scene.cameraMovement}`,
-    `Action & Animation Direction: ${scene.actionAndAnimation}`,
-    `Transition: ${scene.transition}`,
-    options.prevSceneTitle
-      ? `Previous Scene Continuity (following "${options.prevSceneTitle}"): Open smoothly from the prior visual rhythm.`
-      : 'Opening Continuity: Engaging establishing hook right at 0.0s.',
-    options.nextSceneTitle
-      ? `Next Scene Continuity (leading into "${options.nextSceneTitle}"): Resolve motion cleanly into "${scene.transition}".`
-      : 'Closing Continuity: Clean, confident final hold.',
-  ].join('\n');
+  const promptText = buildConciseScenePrompt({
+    projectTitle: project.contentTitle,
+    category: project.category,
+    media: project.contentMetadata,
+    sceneNumber: scene.sceneNumber,
+    durationSeconds: clipSec,
+    aspectRatio: s.aspectRatio,
+    language: s.language,
+    narration: scene.narration,
+    mainVisual: mainVisualParts.join(' '),
+    hostActionCue: hostActionCue || undefined,
+    prevContinuity: options.prevSceneTitle
+      ? `Follows Scene "${options.prevSceneTitle}" — maintain character/style continuity and switch location only when narration shifts`
+      : undefined,
+    audioCue: audioCue || undefined,
+    hostPipEnabled: !hostPresence.isBrollOnly,
+    hostTemplateEnabled: hostEnabled,
+    pipPosition,
+    referencePhotoCount: photoCount,
+  });
 
-  const negativeBlock = [
-    'Do NOT add subtitles, captions, random on-screen text, logos, or watermarks.',
-    'Do NOT generate a different person, alter facial identity, swap hairstyles/beards, or distort hands/anatomy.',
-    'Do NOT place the presenter inside Layer A main visuals.',
-    'Do NOT recreate copyrighted scenes shot-for-shot.',
-    'Do NOT include unrelated visuals, flicker, stretched frames, or abrupt jump cuts.',
-  ].join('\n');
-
-  return [
-    `KIDZORO CREATIONS — STANDALONE SCENE PROMPT (SCENE ${sceneNum})`,
-    '',
-    'SECTION A — SCENE INFORMATION',
-    `Project: ${project.contentTitle} (${project.projectName})`,
-    `Category: ${project.category}`,
-    `Scene Number: ${sceneNum} (${timeRange})`,
-    `Scene Title: ${scene.title}`,
-    scene.sceneObjective ? `Scene Objective: ${scene.sceneObjective}` : '',
-    `Duration: 10 seconds`,
-    `Language: ${s.language}`,
-    `Aspect Ratio: ${s.aspectRatio}`,
-    `Review Style: ${s.scriptStyle}`,
-    '',
-    'SECTION B — MAIN CINEMATIC VISUAL (80–85%)',
-    layerADesc,
-    '',
-    'SECTION C — PERMANENT KIDZORO HOST PiP (15–20%)',
-    layerBDesc,
-    '',
-    ...(() => {
-      if (!showHostPip) return [];
-      const check = validateHostPipPrompt(
-        `SECTION B — MAIN CINEMATIC VISUAL (80–85%)\n${layerADesc}\n\nSECTION C — PERMANENT KIDZORO HOST PiP (15–20%)\n${layerBDesc}`,
-        { hostPipEnabled: true, hostTemplateEnabled: true, position: pipPosition }
-      );
-      return check.valid
-        ? []
-        : ['HOST PiP VALIDATION WARNINGS:', ...check.errors.map((e) => `- ${e}`), ''];
-    })(),
-    'SECTION D — STRICT SAME-PERSON IDENTITY LOCK',
-    identityLock,
-    '',
-    dialogueHeading,
-    scene.narration,
-    '',
-    'SECTION F — FACIAL EXPRESSIONS AND HAND GESTURES',
-    expressionsBlock,
-    '',
-    'SECTION G — VOICE AND AUDIO DIRECTION',
-    voiceAudioBlock,
-    '',
-    'SECTION H — CAMERA MOVEMENT AND ANIMATION',
-    cameraAnimationBlock,
-    '',
-    'SECTION I — NEGATIVE INSTRUCTIONS',
-    negativeBlock,
-    '',
-  ]
-    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
-    .join('\n');
+  if (hostEnabled && !hostPresence.isBrollOnly) {
+    const check = validateHostPipPrompt(promptText, {
+      hostPipEnabled: true,
+      hostTemplateEnabled: true,
+      position: pipPosition,
+    });
+    if (!check.valid) {
+      return `${promptText}\n\nHOST PiP VALIDATION WARNINGS:\n${check.errors.map((e) => `- ${e}`).join('\n')}\n`;
+    }
+  }
+  return `${promptText}\n`;
 }
 
 export function downloadSingleScenePromptTxt(
