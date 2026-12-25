@@ -1,0 +1,7 @@
+{
+  "name": "KidZoro Creations",
+  "description": "From Script to Screen, Powered by AI. Production studio for 2–3 minute Anime, Movie, Web Series, and K-Drama review scripts, 10-second Gemini video prompts, clip uploads, and FFmpeg.wasm video merging.",
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

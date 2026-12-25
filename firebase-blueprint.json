@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "A KidZoro Creations review video production project with script revisions, approval metadata, and scene tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["anime", "movies", "web_series", "k_drama"] },
+        "contentTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "contentMetadata": { "type": "object" },
+        "reviewSettings": { "type": "object" },
+        "generatedScript": { "type": "string", "maxLength": 40000 },
+        "editedScript": { "type": "string", "maxLength": 40000 },
+        "scriptApproved": { "type": "boolean" },
+        "approvedScript": { "type": "string", "maxLength": 40000 },
+        "approvedVersion": { "type": "integer" },
+        "currentVersion": { "type": "integer" },
+        "scenesScriptVersion": { "type": "integer" },
+        "scenesOutdated": { "type": "boolean" },
+        "scriptRevisions": { "type": "array" },
+        "lastProviderUsed": { "type": "string", "maxLength": 40 },
+        "lastModelUsed": { "type": "string", "maxLength": 120 },
+        "timelineOrder": { "type": "array" },
+        "exportFrameRate": { "type": "integer", "enum": [24, 30, 60] },
+        "exportQuality": { "type": "string", "enum": ["standard", "high"] },
+        "sceneCount": { "type": "integer" },
+        "uploadedCount": { "type": "integer" },
+        "readyCount": { "type": "integer" },
+        "completedExportCount": { "type": "integer" },
+        "promptsDownloadedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Draft",
+            "Script Generated",
+            "Script Approved",
+            "Scene Prompts Ready",
+            "Video Production",
+            "Editing",
+            "Completed"
+          ]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "projectName",
+        "category",
+        "contentTitle",
+        "contentMetadata",
+        "reviewSettings",
+        "generatedScript",
+        "editedScript",
+        "scriptApproved",
+        "approvedScript",
+        "approvedVersion",
+        "currentVersion",
+        "scenesScriptVersion",
+        "scenesOutdated",
+        "scriptRevisions",
+        "timelineOrder",
+        "exportFrameRate",
+        "exportQuality",
+        "sceneCount",
+        "uploadedCount",
+        "readyCount",
+        "completedExportCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Scene": {
+      "title": "Scene",
+      "description": "A generated review scene (4s–10s depending on Gemini/Veo workflow) with cinematic and presenter prompt details. Video binaries stay in IndexedDB.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sceneNumber": { "type": "integer" },
+        "startTime": { "type": "number" },
+        "endTime": { "type": "number" },
+        "duration": { "type": "number" },
+        "title": { "type": "string", "maxLength": 160 },
+        "narration": { "type": "string", "maxLength": 2000 },
+        "visualDescription": { "type": "string", "maxLength": 2000 },
+        "characterAppearance": { "type": "string", "maxLength": 1200 },
+        "environment": { "type": "string", "maxLength": 1200 },
+        "cameraAngle": { "type": "string", "maxLength": 400 },
+        "cameraMovement": { "type": "string", "maxLength": 400 },
+        "lighting": { "type": "string", "maxLength": 600 },
+        "atmosphere": { "type": "string", "maxLength": 600 },
+        "actionAndAnimation": { "type": "string", "maxLength": 1200 },
+        "videoPrompt": { "type": "string", "maxLength": 6000 },
+        "transition": { "type": "string", "maxLength": 400 },
+        "compositionMode": { "type": "string", "enum": ["presenter_on_camera", "presenter_split", "cinematic_cutaway", "presenter_reaction"] },
+        "presenterRequired": { "type": "boolean" },
+        "presenterExpression": { "type": "string", "maxLength": 400 },
+        "audioDirection": { "type": "string", "maxLength": 500 },
+        "scriptVersion": { "type": "integer" },
+        "promptMarkedGenerated": { "type": "boolean" },
+        "uploadedVideoReference": { "type": "object" },
+        "status": { "type": "string", "enum": ["Waiting for upload", "Uploaded", "Ready"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "sceneNumber",
+        "startTime",
+        "endTime",
+        "duration",
+        "title",
+        "narration",
+        "visualDescription",
+        "characterAppearance",
+        "environment",
+        "cameraAngle",
+        "cameraMovement",
+        "lighting",
+        "atmosphere",
+        "actionAndAnimation",
+        "videoPrompt",
+        "transition",
+        "promptMarkedGenerated",
+        "status",
+        "updatedAt"
+      ]
+    },
+    "Export": {
+      "title": "Export",
+      "description": "Metadata record of a merged MP4 export produced client-side via FFmpeg.wasm.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "format": { "type": "string", "enum": ["mp4"] },
+        "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1"] },
+        "resolution": { "type": "string", "maxLength": 32 },
+        "quality": { "type": "string", "enum": ["standard", "high"] },
+        "duration": { "type": "number" },
+        "frameRate": { "type": "integer", "enum": [24, 30, 60] },
+        "fileSize": { "type": "integer" },
+        "sceneCount": { "type": "integer" },
+        "storageProvider": { "type": "string", "enum": ["indexeddb", "firebase_storage"] },
+        "fileReference": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["completed", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "format",
+        "aspectRatio",
+        "resolution",
+        "quality",
+        "duration",
+        "frameRate",
+        "fileSize",
+        "sceneCount",
+        "storageProvider",
+        "fileReference",
+        "status",
+        "createdAt"
+      ]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user default review studio preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "defaultLanguage": { "type": "string", "enum": ["English", "Tamil", "Tanglish"] },
+        "defaultAspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1"] },
+        "defaultDuration": { "type": "number", "enum": [2, 2.5, 3] },
+        "defaultScriptStyle": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "defaultLanguage",
+        "defaultAspectRatio",
+        "defaultDuration",
+        "defaultScriptStyle",
+        "updatedAt"
+      ]
+    },
+    "CompletedTitle": {
+      "title": "CompletedTitle",
+      "description": "Persistent global registry of completed review titles excluded from future discovery.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "externalId": { "type": "string", "maxLength": 120 },
+        "canonicalKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "source": { "type": "string", "enum": ["jikan", "anilist", "itunes", "tvmaze", "imdb_suggest", "gemini_search", "manual"] },
+        "category": { "type": "string", "enum": ["anime", "movies", "web_series", "k_drama"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "normalizedTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "posterUrl": { "type": "string", "maxLength": 1000 },
+        "releaseYear": { "type": "string", "maxLength": 20 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["completed"] },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "externalId",
+        "canonicalKey",
+        "source",
+        "category",
+        "title",
+        "normalizedTitle",
+        "projectId",
+        "status",
+        "completedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Creator review projects with scripts, revisions, approvals, and metadata (no video binaries)."
+    },
+    "/projects/{projectId}/scenes/{sceneId}": {
+      "schema": { "$ref": "#/entities/Scene" },
+      "description": "Ordered dynamic-duration scenes and Gemini video prompts belonging to a project."
+    },
+    "/projects/{projectId}/exports/{exportId}": {
+      "schema": { "$ref": "#/entities/Export" },
+      "description": "Merged MP4 export history metadata for a project."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Private creator default preferences isolated under the owning user ID."
+    },
+    "/users/{userId}/completedTitles/{titleId}": {
+      "schema": { "$ref": "#/entities/CompletedTitle" },
+      "description": "Private persistent registry of completed review titles excluded from future discovery."
+    }
+  }
+}

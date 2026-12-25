@@ -1,0 +1,554 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCategory(category) {
+      return category is string && category in ['anime', 'movies', 'web_series', 'k_drama'];
+    }
+
+    function isValidProjectStatus(status) {
+      return status is string && status in [
+        'Draft',
+        'Script Generated',
+        'Script Approved',
+        'Scene Prompts Ready',
+        'Video Production',
+        'Editing',
+        'Completed'
+      ];
+    }
+
+    function isValidSceneStatus(status) {
+      return status is string && status in ['Waiting for upload', 'Uploaded', 'Ready'];
+    }
+
+    function isValidLanguage(lang) {
+      return lang is string && lang in ['English', 'Tamil', 'Tanglish'];
+    }
+
+    function isValidAspectRatio(ratio) {
+      return ratio is string && ratio in ['9:16', '16:9', '1:1'];
+    }
+
+    function isValidFrameRate(fps) {
+      return fps is int && fps in [24, 30, 60];
+    }
+
+    function isValidTimelineOrder(order) {
+      return order is list
+        && order.size() <= 60
+        && (order.size() == 0 || (order[0] is string && order[0].size() <= 128));
+    }
+
+    function isValidRevisions(revs) {
+      return revs is list
+        && revs.size() <= 20
+        && (revs.size() == 0 || revs[0] is map);
+    }
+
+    function isValidProjectData(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'projectName',
+          'category',
+          'contentTitle',
+          'contentMetadata',
+          'reviewSettings',
+          'generatedScript',
+          'editedScript',
+          'scriptApproved',
+          'approvedScript',
+          'approvedVersion',
+          'currentVersion',
+          'scenesScriptVersion',
+          'scenesOutdated',
+          'scriptRevisions',
+          'timelineOrder',
+          'exportFrameRate',
+          'exportQuality',
+          'sceneCount',
+          'uploadedCount',
+          'readyCount',
+          'completedExportCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'projectName',
+          'category',
+          'contentTitle',
+          'contentMetadata',
+          'reviewSettings',
+          'generatedScript',
+          'editedScript',
+          'scriptApproved',
+          'approvedScript',
+          'approvedVersion',
+          'currentVersion',
+          'scenesScriptVersion',
+          'scenesOutdated',
+          'scriptRevisions',
+          'lastProviderUsed',
+          'lastModelUsed',
+          'timelineOrder',
+          'exportFrameRate',
+          'exportQuality',
+          'sceneCount',
+          'uploadedCount',
+          'readyCount',
+          'completedExportCount',
+          'promptsDownloadedAt',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 160
+        && isValidCategory(data.category)
+        && data.contentTitle is string && data.contentTitle.size() >= 1 && data.contentTitle.size() <= 240
+        && data.contentMetadata is map && data.contentMetadata.size() <= 24
+        && data.reviewSettings is map && data.reviewSettings.size() <= 20
+        && data.generatedScript is string && data.generatedScript.size() <= 40000
+        && data.editedScript is string && data.editedScript.size() <= 40000
+        && data.scriptApproved is bool
+        && data.approvedScript is string && data.approvedScript.size() <= 40000
+        && data.approvedVersion is int && data.approvedVersion >= 0 && data.approvedVersion <= 500
+        && data.currentVersion is int && data.currentVersion >= 0 && data.currentVersion <= 500
+        && data.scenesScriptVersion is int && data.scenesScriptVersion >= 0 && data.scenesScriptVersion <= 500
+        && data.scenesOutdated is bool
+        && isValidRevisions(data.scriptRevisions)
+        && (!('lastProviderUsed' in data) || data.lastProviderUsed == null || (data.lastProviderUsed is string && data.lastProviderUsed.size() <= 40))
+        && (!('lastModelUsed' in data) || data.lastModelUsed == null || (data.lastModelUsed is string && data.lastModelUsed.size() <= 120))
+        && isValidTimelineOrder(data.timelineOrder)
+        && isValidFrameRate(data.exportFrameRate)
+        && data.exportQuality is string && data.exportQuality in ['standard', 'high']
+        && data.sceneCount is int && data.sceneCount >= 0 && data.sceneCount <= 60
+        && data.uploadedCount is int && data.uploadedCount >= 0 && data.uploadedCount <= 60
+        && data.readyCount is int && data.readyCount >= 0 && data.readyCount <= 60
+        && data.completedExportCount is int && data.completedExportCount >= 0 && data.completedExportCount <= 500
+        && (!('promptsDownloadedAt' in data) || data.promptsDownloadedAt == null || (data.promptsDownloadedAt is string && data.promptsDownloadedAt.size() <= 64))
+        && isValidProjectStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSceneData(data, projectId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'projectId',
+          'sceneNumber',
+          'startTime',
+          'endTime',
+          'duration',
+          'title',
+          'narration',
+          'visualDescription',
+          'characterAppearance',
+          'environment',
+          'cameraAngle',
+          'cameraMovement',
+          'lighting',
+          'atmosphere',
+          'actionAndAnimation',
+          'videoPrompt',
+          'transition',
+          'promptMarkedGenerated',
+          'uploadedVideoReference',
+          'status',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'projectId',
+          'sceneNumber',
+          'startTime',
+          'endTime',
+          'duration',
+          'title',
+          'narration',
+          'visualDescription',
+          'characterAppearance',
+          'environment',
+          'cameraAngle',
+          'cameraMovement',
+          'lighting',
+          'atmosphere',
+          'actionAndAnimation',
+          'videoPrompt',
+          'transition',
+          'compositionMode',
+          'presenterRequired',
+          'presenterExpression',
+          'audioDirection',
+          'scriptVersion',
+          'promptMarkedGenerated',
+          'uploadedVideoReference',
+          'status',
+          'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId == projectId
+        && data.sceneNumber is int && data.sceneNumber >= 1 && data.sceneNumber <= 60
+        && data.startTime is number && data.startTime >= 0 && data.startTime <= 600
+        && data.endTime is number && data.endTime >= 0 && data.endTime <= 600
+        && data.duration is number && data.duration >= 1 && data.duration <= 60
+        && data.title is string && data.title.size() <= 160
+        && data.narration is string && data.narration.size() <= 2000
+        && data.visualDescription is string && data.visualDescription.size() <= 2000
+        && data.characterAppearance is string && data.characterAppearance.size() <= 1200
+        && data.environment is string && data.environment.size() <= 1200
+        && data.cameraAngle is string && data.cameraAngle.size() <= 400
+        && data.cameraMovement is string && data.cameraMovement.size() <= 400
+        && data.lighting is string && data.lighting.size() <= 600
+        && data.atmosphere is string && data.atmosphere.size() <= 600
+        && data.actionAndAnimation is string && data.actionAndAnimation.size() <= 1200
+        && data.videoPrompt is string && data.videoPrompt.size() <= 6000
+        && data.transition is string && data.transition.size() <= 400
+        && (!('compositionMode' in data) || data.compositionMode in ['presenter_on_camera', 'presenter_split', 'cinematic_cutaway', 'presenter_reaction'])
+        && (!('presenterRequired' in data) || data.presenterRequired is bool)
+        && (!('presenterExpression' in data) || (data.presenterExpression is string && data.presenterExpression.size() <= 400))
+        && (!('audioDirection' in data) || (data.audioDirection is string && data.audioDirection.size() <= 500))
+        && (!('scriptVersion' in data) || (data.scriptVersion is int && data.scriptVersion >= 0 && data.scriptVersion <= 500))
+        && data.promptMarkedGenerated is bool
+        && (data.uploadedVideoReference == null || (data.uploadedVideoReference is map && data.uploadedVideoReference.size() <= 18))
+        && isValidSceneStatus(data.status)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExportData(data, projectId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'projectId',
+          'format',
+          'aspectRatio',
+          'resolution',
+          'quality',
+          'duration',
+          'frameRate',
+          'fileSize',
+          'sceneCount',
+          'storageProvider',
+          'fileReference',
+          'status',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'projectId',
+          'format',
+          'aspectRatio',
+          'resolution',
+          'quality',
+          'duration',
+          'frameRate',
+          'fileSize',
+          'sceneCount',
+          'storageProvider',
+          'fileReference',
+          'status',
+          'createdAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId == projectId
+        && data.format is string && data.format == 'mp4'
+        && isValidAspectRatio(data.aspectRatio)
+        && data.resolution is string && data.resolution.size() <= 32
+        && data.quality is string && data.quality in ['standard', 'high']
+        && data.duration is number && data.duration >= 0 && data.duration <= 3600
+        && isValidFrameRate(data.frameRate)
+        && data.fileSize is int && data.fileSize >= 0 && data.fileSize <= 2147483648
+        && data.sceneCount is int && data.sceneCount >= 0 && data.sceneCount <= 60
+        && data.storageProvider is string && data.storageProvider in ['indexeddb', 'firebase_storage']
+        && data.fileReference is string && data.fileReference.size() <= 240
+        && data.status is string && data.status in ['completed', 'failed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPreferencesData(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'defaultLanguage',
+          'defaultAspectRatio',
+          'defaultDuration',
+          'defaultScriptStyle',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'defaultLanguage',
+          'defaultAspectRatio',
+          'defaultDuration',
+          'defaultScriptStyle',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidLanguage(data.defaultLanguage)
+        && isValidAspectRatio(data.defaultAspectRatio)
+        && data.defaultDuration is number && data.defaultDuration in [2, 2.5, 3]
+        && data.defaultScriptStyle is string && data.defaultScriptStyle.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isParentProjectOwner(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
+    }
+
+    match /projects/{projectId} {
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(projectId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProjectData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProjectData(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'projectName',
+          'reviewSettings',
+          'generatedScript',
+          'editedScript',
+          'scriptApproved',
+          'approvedScript',
+          'approvedVersion',
+          'currentVersion',
+          'scenesScriptVersion',
+          'scenesOutdated',
+          'scriptRevisions',
+          'lastProviderUsed',
+          'lastModelUsed',
+          'timelineOrder',
+          'exportFrameRate',
+          'exportQuality',
+          'sceneCount',
+          'uploadedCount',
+          'readyCount',
+          'completedExportCount',
+          'promptsDownloadedAt',
+          'status',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+
+      match /scenes/{sceneId} {
+        allow list: if isSignedIn()
+          && resource.data.ownerId == request.auth.uid
+          && isParentProjectOwner(projectId);
+        allow get: if isSignedIn()
+          && isValidId(projectId)
+          && isValidId(sceneId)
+          && resource.data.ownerId == request.auth.uid
+          && isParentProjectOwner(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(sceneId)
+          && isValidSceneData(incoming(), projectId)
+          && incoming().updatedAt == request.time
+          && isParentProjectOwner(projectId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(sceneId)
+          && isValidSceneData(incoming(), projectId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().updatedAt == request.time
+          && isParentProjectOwner(projectId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sceneNumber',
+            'startTime',
+            'endTime',
+            'duration',
+            'title',
+            'narration',
+            'visualDescription',
+            'characterAppearance',
+            'environment',
+            'cameraAngle',
+            'cameraMovement',
+            'lighting',
+            'atmosphere',
+            'actionAndAnimation',
+            'videoPrompt',
+            'transition',
+            'compositionMode',
+            'presenterRequired',
+            'presenterExpression',
+            'audioDirection',
+            'scriptVersion',
+            'promptMarkedGenerated',
+            'uploadedVideoReference',
+            'status',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(sceneId)
+          && existing().ownerId == request.auth.uid
+          && isParentProjectOwner(projectId);
+      }
+
+      match /exports/{exportId} {
+        allow list: if isSignedIn()
+          && resource.data.ownerId == request.auth.uid
+          && isParentProjectOwner(projectId);
+        allow get: if isSignedIn()
+          && isValidId(projectId)
+          && isValidId(exportId)
+          && resource.data.ownerId == request.auth.uid
+          && isParentProjectOwner(projectId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(exportId)
+          && isValidExportData(incoming(), projectId)
+          && incoming().createdAt == request.time
+          && isParentProjectOwner(projectId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(projectId)
+          && isValidId(exportId)
+          && existing().ownerId == request.auth.uid
+          && isParentProjectOwner(projectId);
+      }
+    }
+
+    match /users/{userId}/preferences/{prefId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(prefId) && userId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(prefId)
+        && userId == request.auth.uid
+        && isValidPreferencesData(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(prefId)
+        && userId == request.auth.uid
+        && isValidPreferencesData(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'defaultLanguage',
+          'defaultAspectRatio',
+          'defaultDuration',
+          'defaultScriptStyle',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(prefId) && userId == request.auth.uid;
+    }
+
+    function isValidCompletedTitleData(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'externalId',
+          'canonicalKey',
+          'source',
+          'category',
+          'title',
+          'normalizedTitle',
+          'projectId',
+          'status',
+          'completedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'externalId',
+          'canonicalKey',
+          'source',
+          'category',
+          'title',
+          'normalizedTitle',
+          'posterUrl',
+          'releaseYear',
+          'projectId',
+          'status',
+          'completedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.externalId is string && data.externalId.size() <= 120
+        && data.canonicalKey is string && data.canonicalKey.size() >= 1 && data.canonicalKey.size() <= 160
+        && data.source is string && data.source in ['jikan', 'anilist', 'itunes', 'tvmaze', 'imdb_suggest', 'gemini_search', 'manual']
+        && isValidCategory(data.category)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.normalizedTitle is string && data.normalizedTitle.size() >= 1 && data.normalizedTitle.size() <= 240
+        && (!('posterUrl' in data) || data.posterUrl == null || (data.posterUrl is string && data.posterUrl.size() <= 1000))
+        && (!('releaseYear' in data) || (data.releaseYear is string && data.releaseYear.size() <= 20))
+        && data.projectId is string && data.projectId.size() >= 1 && data.projectId.size() <= 128
+        && data.status is string && data.status == 'completed'
+        && data.completedAt is timestamp;
+    }
+
+    match /users/{userId}/completedTitles/{titleId} {
+      allow list: if isSignedIn() && userId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(titleId) && userId == request.auth.uid && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(titleId)
+        && userId == request.auth.uid
+        && isValidCompletedTitleData(incoming(), userId)
+        && incoming().completedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(titleId)
+        && userId == request.auth.uid
+        && isValidCompletedTitleData(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().completedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(titleId)
+        && userId == request.auth.uid
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

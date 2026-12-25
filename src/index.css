@@ -1,0 +1,56 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-kz-bg: #080a12;
+  --color-kz-surface: #101322;
+  --color-kz-card: #15182a;
+  --color-kz-purple: #8b5cf6;
+  --color-kz-blue: #3b82f6;
+  --color-kz-text: #f8fafc;
+  --color-kz-muted: #9ca3af;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #080a12;
+    color: #f8fafc;
+    color-scheme: dark;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.studio-ambient {
+  background-image:
+    radial-gradient(ellipse 75% 45% at 20% -15%, rgba(139, 92, 246, 0.14), transparent),
+    radial-gradient(ellipse 65% 45% at 85% 0%, rgba(59, 130, 246, 0.1), transparent);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080a12;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1f2540;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #333c66;
+}
