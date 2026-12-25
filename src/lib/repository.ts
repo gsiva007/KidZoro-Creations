@@ -14,15 +14,16 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
-import type {
-  AIProviderId,
-  CompletedTitle,
-  ExportQuality,
-  ExportRecord,
-  MediaItem,
-  Project,
-  ProjectStatus,
-  ReviewSettings,
+import {
+  resolveSceneHostPresence,
+  type AIProviderId,
+  type CompletedTitle,
+  type ExportQuality,
+  type ExportRecord,
+  type MediaItem,
+  type Project,
+  type ProjectStatus,
+  type ReviewSettings,
   Scene,
   ScriptRevision,
   UserPreferences,
@@ -221,15 +222,25 @@ function fromDocScene(id: string, data: Record<string, unknown>): Scene {
     actionAndAnimation: String(data.actionAndAnimation || ''),
     videoPrompt: String(data.videoPrompt || ''),
     transition: String(data.transition || ''),
-    compositionMode:
-      data.compositionMode === 'presenter_on_camera' ||
-      data.compositionMode === 'presenter_split' ||
-      data.compositionMode === 'cinematic_cutaway' ||
-      data.compositionMode === 'presenter_reaction'
-        ? data.compositionMode
-        : undefined,
-    presenterRequired:
-      typeof data.presenterRequired === 'boolean' ? data.presenterRequired : undefined,
+    ...(() => {
+      const rawMode =
+        data.compositionMode === 'presenter_on_camera' ||
+        data.compositionMode === 'presenter_split' ||
+        data.compositionMode === 'cinematic_cutaway' ||
+        data.compositionMode === 'presenter_reaction'
+          ? data.compositionMode
+          : undefined;
+      const rawReq =
+        typeof data.presenterRequired === 'boolean' ? data.presenterRequired : undefined;
+      const resolved = resolveSceneHostPresence({
+        compositionMode: rawMode,
+        presenterRequired: rawReq,
+      });
+      return {
+        compositionMode: resolved.compositionMode,
+        presenterRequired: resolved.presenterRequired,
+      };
+    })(),
     presenterExpression:
       typeof data.presenterExpression === 'string' ? data.presenterExpression : undefined,
     audioDirection:

@@ -50,8 +50,10 @@ import {
   formatTimecode,
   PRESENTER_POSITION_LABELS,
   resolveClipDuration,
+  resolveSceneHostPresence,
   resolveWorkflowSpec,
   validateGeminiPrompt,
+  validateHostPipPrompt,
   type CompositionMode,
   type Scene,
 } from '../../shared/types.ts';
@@ -396,6 +398,28 @@ export function PromptStudioPage() {
       pushToast('Generate or enter a prompt before approving this scene.', 'info');
       return;
     }
+    const hostPresence = resolveSceneHostPresence(scene);
+    const hostTemplateOn = activeProject.reviewSettings.includeHostTemplate !== false;
+    if (hostTemplateOn && !hostPresence.isBrollOnly) {
+      const combined = [
+        scene.cinematicPrompt || scene.videoPrompt || '',
+        scene.presenterPrompt || '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const pipCheck = validateHostPipPrompt(combined, {
+        hostPipEnabled: true,
+        hostTemplateEnabled: true,
+        position: scene.presenterPosition || activePipConfig.position,
+      });
+      if (!pipCheck.valid) {
+        pushToast(
+          `Cannot approve Scene ${String(scene.sceneNumber).padStart(2, '0')} yet: ${pipCheck.errors[0]} Regenerate or switch this scene to Cinematic B-Roll Only.`,
+          'error'
+        );
+        return;
+      }
+    }
     try {
       await updateScene({
         ...scene,
@@ -410,6 +434,26 @@ export function PromptStudioPage() {
       );
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to approve prompt.', 'error');
+    }
+  };
+
+  const handleSceneHostModeChange = async (scene: Scene, nextMode: 'host_pip' | 'broll') => {
+    const isBroll = nextMode === 'broll';
+    try {
+      await updateScene({
+        ...scene,
+        compositionMode: isBroll ? 'cinematic_cutaway' : 'presenter_split',
+        presenterRequired: !isBroll,
+        presenterPosition: scene.presenterPosition || activePipConfig.position || 'top_right',
+      });
+      pushToast(
+        isBroll
+          ? `Scene ${String(scene.sceneNumber).padStart(2, '0')} set to Cinematic B-Roll Only. Regenerate its prompt to update instructions.`
+          : `Scene ${String(scene.sceneNumber).padStart(2, '0')} set to Host PiP Enabled. Regenerate its prompt to restore KidZoro Host PiP instructions.`,
+        'info'
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to update scene host setting.', 'error');
     }
   };
 
@@ -541,8 +585,8 @@ export function PromptStudioPage() {
             )}
             <span>
               {presenterPhotos.length > 0
-                ? `${presenterPhotos.length} Locked KidZoro Host Reference Photos — Attach in Gemini for Presenter Shots`
-                : 'No KidZoro Host reference photos saved yet — configure once in Settings'}
+                ? `${presenterPhotos.length} KidZoro Host Reference Photos saved locally in this browser — attach them manually in Gemini (not auto-attached)`
+                : 'No KidZoro Host reference photos saved yet — configure once in Host Template'}
             </span>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
@@ -659,22 +703,34 @@ export function PromptStudioPage() {
             scene.cinematicPrompt || scene.videoPrompt || scene.visualDescription || '';
           const isUploaded = Boolean(scene.uploadedVideoReference);
 
+          const hostPresence = resolveSceneHostPresence(scene);
+          const hostTemplateOn = activeProject.reviewSettings.includeHostTemplate !== false;
           const mainReport = hasPrompt
             ? validateGeminiPrompt(
                 promptPreviewText,
                 'main',
                 activeProject.reviewSettings,
-                presenterPhotos.length
+                presenterPhotos.length,
+                {
+                  hostPipEnabled: !hostPresence.isBrollOnly,
+                  hostTemplateEnabled: hostTemplateOn,
+                  position: scene.presenterPosition || activePipConfig.position,
+                }
               )
             : { valid: true, wordCount: 0, warnings: [] as string[] };
           const hostReport =
-            !hasPrompt || scene.compositionMode === 'cinematic_cutaway'
+            !hasPrompt || hostPresence.isBrollOnly || !hostTemplateOn
               ? { valid: true, wordCount: 0, warnings: [] as string[] }
               : validateGeminiPrompt(
                   scene.presenterPrompt || '',
                   'host',
                   activeProject.reviewSettings,
-                  presenterPhotos.length
+                  presenterPhotos.length,
+                  {
+                    hostPipEnabled: true,
+                    hostTemplateEnabled: true,
+                    position: scene.presenterPosition || activePipConfig.position,
+                  }
                 );
           const allWarnings = [...mainReport.warnings, ...hostReport.warnings];
 
@@ -698,13 +754,26 @@ export function PromptStudioPage() {
                   <span className="font-mono text-xs text-[#9CA3AF] tabular-nums shrink-0">
                     {formatTimecode(scene.startTime)}–{formatTimecode(scene.endTime)}
                   </span>
-                  {scene.compositionMode && (
-                    <span
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-medium shrink-0 ${compositionBadgeClass(scene.compositionMode)}`}
-                    >
-                      {COMPOSITION_LABELS[scene.compositionMode]}
-                    </span>
-                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-medium shrink-0 ${compositionBadgeClass(hostPresence.compositionMode)}`}
+                  >
+                    {COMPOSITION_LABELS[hostPresence.compositionMode]}
+                  </span>
+                  <select
+                    aria-label={`Scene ${scene.sceneNumber} host presence`}
+                    value={hostPresence.isBrollOnly ? 'broll' : 'host_pip'}
+                    disabled={regenId !== null}
+                    onChange={(e) =>
+                      void handleSceneHostModeChange(
+                        scene,
+                        e.target.value === 'broll' ? 'broll' : 'host_pip'
+                      )
+                    }
+                    className="px-2 py-0.5 rounded bg-[#080A12] border border-slate-700/80 text-[10px] text-[#F8FAFC] cursor-pointer disabled:opacity-50"
+                  >
+                    <option value="host_pip">Host PiP (Default)</option>
+                    <option value="broll">Cinematic B-Roll Only</option>
+                  </select>
                   <h2 className="text-sm font-semibold text-[#F8FAFC] truncate">{scene.title}</h2>
                 </div>
 
@@ -892,7 +961,7 @@ export function PromptStudioPage() {
                       <div className="p-4 rounded-lg bg-[#080A12] border border-[#3B82F6]/35 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-[11px] uppercase tracking-wider text-[#3B82F6] font-semibold">
-                            Layer A · Main Cinematic Visual
+                            Section B · Main Cinematic Visual (80–85%)
                           </p>
                           <button
                             type="button"
@@ -900,7 +969,7 @@ export function PromptStudioPage() {
                               void handleCopyText(
                                 `${scene.id}_cin`,
                                 promptPreviewText,
-                                `Scene ${String(scene.sceneNumber).padStart(2, '0')} Layer A prompt`,
+                                `Scene ${String(scene.sceneNumber).padStart(2, '0')} Section B prompt`,
                                 scene.id
                               )
                             }
@@ -918,7 +987,7 @@ export function PromptStudioPage() {
                       <div className="p-4 rounded-lg bg-[#080A12] border border-[#8B5CF6]/35 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-[11px] uppercase tracking-wider text-[#8B5CF6] font-semibold">
-                            Layer B · KidZoro Host ({PRESENTER_POSITION_LABELS[scene.presenterPosition || activePipConfig.position]})
+                            Section C · KidZoro Host PiP (15–20% · {PRESENTER_POSITION_LABELS[scene.presenterPosition || activePipConfig.position]})
                           </p>
                           {scene.presenterPrompt && (
                             <button
@@ -927,7 +996,7 @@ export function PromptStudioPage() {
                                 void handleCopyText(
                                   `${scene.id}_pip`,
                                   scene.presenterPrompt || '',
-                                  `Scene ${String(scene.sceneNumber).padStart(2, '0')} Layer B prompt`,
+                                  `Scene ${String(scene.sceneNumber).padStart(2, '0')} Section C prompt`,
                                   scene.id
                                 )
                               }
@@ -939,7 +1008,12 @@ export function PromptStudioPage() {
                           )}
                         </div>
                         <p className="text-xs text-[#F8FAFC]/95 leading-relaxed whitespace-pre-wrap">
-                          {scene.presenterPrompt || 'No presenter clip required (uses global Host Template when generating Layer B).'}
+                          {scene.presenterPrompt ||
+                            (!hostTemplateOn
+                              ? 'Global Host Template is disabled for this project.'
+                              : hostPresence.isBrollOnly
+                              ? 'Explicitly set to Cinematic B-Roll Only (no host PiP).'
+                              : 'Regenerate prompt to populate mandatory KidZoro Host PiP instructions.')}
                         </p>
                       </div>
                     </div>

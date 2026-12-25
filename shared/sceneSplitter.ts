@@ -385,6 +385,9 @@ export function splitScriptLocally(options: SplitScriptOptions): SplitScriptResu
         actionAndAnimation: '',
         videoPrompt: '',
         transition: '',
+        compositionMode: 'presenter_split',
+        presenterRequired: true,
+        presenterPosition: 'top_right',
       };
     });
 

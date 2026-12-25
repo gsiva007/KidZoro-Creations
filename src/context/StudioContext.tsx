@@ -1508,20 +1508,29 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       const now = new Date().toISOString();
       const existingIds = activeProjectId === projectId ? scenes.map((s) => s.id) : [];
 
-      const created: Scene[] = incomingScenes.map((item, idx) => ({
-        ...item,
-        id: makeId('scn'),
-        projectId,
-        sceneNumber: idx + 1,
-        startTime: item.startTime ?? idx * 10,
-        endTime: item.endTime ?? (idx + 1) * 10,
-        duration: item.duration || 10,
-        scriptVersion: approvedVersion,
-        promptMarkedGenerated: false,
-        uploadedVideoReference: null,
-        status: 'Waiting for upload',
-        updatedAt: now,
-      }));
+      const created: Scene[] = incomingScenes.map((item, idx) => {
+        const isExplicitBroll =
+          item.compositionMode === 'cinematic_cutaway' || item.presenterRequired === false;
+        return {
+          ...item,
+          id: makeId('scn'),
+          projectId,
+          sceneNumber: idx + 1,
+          startTime: item.startTime ?? idx * 10,
+          endTime: item.endTime ?? (idx + 1) * 10,
+          duration: item.duration || 10,
+          compositionMode: isExplicitBroll
+            ? 'cinematic_cutaway'
+            : item.compositionMode || 'presenter_split',
+          presenterRequired: !isExplicitBroll,
+          presenterPosition: item.presenterPosition || 'top_right',
+          scriptVersion: approvedVersion,
+          promptMarkedGenerated: false,
+          uploadedVideoReference: null,
+          status: 'Waiting for upload',
+          updatedAt: now,
+        };
+      });
 
       const order = created.map((s) => s.id);
       if (user) {

@@ -5,8 +5,10 @@ import {
   formatTimecode,
   PRESENTER_POSITION_LABELS,
   resolveClipDuration,
+  resolveSceneHostPresence,
   resolveWorkflowSpec,
   validateGeminiPrompt,
+  validateHostPipPrompt,
   type PresenterPipConfig,
   type PresenterProfileConfig,
   type Project,
@@ -101,15 +103,23 @@ export function buildMainScenePromptText(
   const spec = resolveWorkflowSpec(s.geminiWorkflow);
   const clipSec = scene.duration || resolveClipDuration(s.geminiWorkflow, s.clipDurationSeconds);
   const sceneNum = String(scene.sceneNumber).padStart(2, '0');
+  const hostPresence = resolveSceneHostPresence(scene);
+  const hostEnabled = s.includeHostTemplate !== false && !hostPresence.isBrollOnly;
   const promptBody = (scene.cinematicPrompt || scene.visualDescription || '').trim();
-  const report = validateGeminiPrompt(promptBody, 'main', s, options.referencePhotoCount ?? 0);
+  const report = validateGeminiPrompt(promptBody, 'main', s, options.referencePhotoCount ?? 0, {
+    hostPipEnabled: !hostPresence.isBrollOnly,
+    hostTemplateEnabled: s.includeHostTemplate !== false,
+    position: scene.presenterPosition || options.pipConfig?.position || 'top_right',
+  });
 
   return [
-    `KIDZORO CREATIONS — SCENE ${sceneNum} MAIN CINEMATIC PROMPT (LAYER A)`,
+    `KIDZORO CREATIONS — SCENE ${sceneNum} MAIN CINEMATIC PROMPT (SECTION B)`,
     `Title: ${project.contentTitle} (${project.category})`,
     `Workflow: ${spec.label} | Duration: ${clipSec}s | Aspect Ratio: ${s.aspectRatio} | ${spec.fps} FPS`,
     `Scene: ${sceneNum} — ${scene.title} (${formatTimecode(scene.startTime)}–${formatTimecode(scene.endTime)})`,
-    `NOTE: Layer A is standalone main footage with NO presenter or host. Paste the prompt below directly into Gemini.`,
+    hostEnabled
+      ? 'NOTE: Main cinematic visuals occupy approximately 80–85% of the vertical frame. No presenter inside the main cinematic visual; the KidZoro Host appears in the separate Section C PiP window.'
+      : 'NOTE: Pure cinematic B-roll scene (no presenter or host in frame).',
     '----------------------------------------------------------------',
     '',
     promptBody,
@@ -161,37 +171,49 @@ export function buildHostScenePromptText(
     .join('\n')
     .trim();
 
+  const hostPresence = resolveSceneHostPresence(scene);
   const hostEnabled = s.includeHostTemplate !== false;
   const hostLabel = profile.name?.trim() || 'KidZoro Host';
   const promptBody = !hostEnabled
     ? 'Global Host Template is disabled for this project — no host clip is required for this scene.'
-    : cleanedHost ||
-      (scene.compositionMode === 'cinematic_cutaway'
-        ? 'This scene is pure cinematic B-roll — no host clip is required.'
-        : [
-            `Attach up to ${attachMax} approved ${hostLabel} reference image(s) (portrait photo first as primary facial identity authority; turnaround sheet as secondary guide).`,
-            `Preserve exact identity of ${hostLabel}: ${profile.appearance}`,
-            `Outfit: ${profile.signatureOutfit}`,
-            profile.cameraFraming?.trim() ? `Framing: ${profile.cameraFraming.trim()}` : '',
-            `Studio: ${profile.studioEnvironment}`,
-            `Expression: ${scene.presenterExpression || 'Match emotion of narration'}. Eye/Head: ${scene.eyeAndHeadMovement || 'Steady eye contact with natural nods'}. Gesture: ${scene.presenterGesture || 'Subtle natural hand gesture'}.`,
-            `Single continuous ${clipSec}-second chest-up clip (${s.aspectRatio}, ${spec.shortLabel}) suitable for later ${pipLabel} PiP overlay. No subtitles, no readable text, no watermarks, no distorted anatomy.`,
-          ]
-            .filter(Boolean)
-            .join('\n\n'));
+    : hostPresence.isBrollOnly
+      ? 'This scene is explicitly set to Cinematic B-Roll Only — no host clip is required.'
+      : cleanedHost ||
+        [
+          `[MANUAL REFERENCE ATTACHMENT — Local photos saved in Host Template (${photoCount}) are NOT automatically attached to Gemini. Attach up to ${attachMax} approved ${hostLabel} reference image(s) manually (portrait photo first as primary facial identity authority).]`,
+          `- The ${hostLabel} MUST be visibly present in a separate PiP window.`,
+          `- Position: ${pipLabel} corner.`,
+          '- Size: Approximately 15–20% of the screen.',
+          `- Preserve the same host identity, outfit and appearance using the supplied reference photos: ${profile.appearance}`,
+          '- Host must visibly speak the scene\'s assigned narration.',
+          '- Include natural facial expressions, eye contact, blinking and conversational hand gestures where visible.',
+          '- Keep the PiP window visible throughout the scene unless a specific transition is necessary.',
+          '- Never replace the host with a random person or a different presenter.',
+          `Outfit: ${profile.signatureOutfit}`,
+          profile.cameraFraming?.trim() ? `Framing: ${profile.cameraFraming.trim()}` : '',
+          `Studio: ${profile.studioEnvironment}`,
+          `Expression: ${scene.presenterExpression || 'Match emotion of narration'}. Eye/Head: ${scene.eyeAndHeadMovement || 'Steady eye contact with natural nods'}. Gesture: ${scene.presenterGesture || 'Subtle natural hand gesture'}.`,
+          `Single continuous ${clipSec}-second chest-up clip (${s.aspectRatio}, ${spec.shortLabel}) for ${pipLabel} PiP overlay. No subtitles, no readable text, no watermarks, no distorted anatomy.`,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
 
   const report =
-    scene.compositionMode === 'cinematic_cutaway'
+    !hostEnabled || hostPresence.isBrollOnly
       ? { valid: true, wordCount: 0, warnings: [] as string[] }
-      : validateGeminiPrompt(promptBody, 'host', s, photoCount);
+      : validateGeminiPrompt(promptBody, 'host', s, photoCount, {
+          hostPipEnabled: true,
+          hostTemplateEnabled: true,
+          position: pipPosition,
+        });
 
   return [
-    `KIDZORO CREATIONS — SCENE ${sceneNum} HOST PRESENTER PROMPT (LAYER B)`,
+    `KIDZORO CREATIONS — SCENE ${sceneNum} PERMANENT HOST PiP PROMPT (SECTION C)`,
     `Title: ${project.contentTitle} (${project.category})`,
     `Workflow: ${spec.label} | Duration: ${clipSec}s | Aspect Ratio: ${s.aspectRatio} | Max Ref Images: ${spec.maxReferenceImages}`,
     `Scene: ${sceneNum} — ${scene.title} (${formatTimecode(scene.startTime)}–${formatTimecode(scene.endTime)})`,
-    `Planned PiP Corner (later manual editing): ${pipLabel}`,
-    'NOTE: Layer B is generated separately from Layer A. Always attach your saved KidZoro Host portrait reference photo(s) in Gemini.',
+    `PiP Position: ${pipLabel} corner | Size: Approximately 15–20% of the screen`,
+    'NOTE: Saved host reference photos live locally in your browser and are NOT auto-attached to Gemini — attach them manually when generating.',
     '----------------------------------------------------------------',
     '',
     promptBody,
@@ -230,6 +252,10 @@ export function buildStandaloneScenePromptText(
       ? 'SECTION E — TANGLISH SPOKEN DIALOGUE'
       : 'SECTION E — SPOKEN DIALOGUE';
 
+  const hostPresence = resolveSceneHostPresence(scene);
+  const hostEnabled = s.includeHostTemplate !== false;
+  const hostLabel = profile.name?.trim() || 'KidZoro Host';
+  const showHostPip = hostEnabled && !hostPresence.isBrollOnly;
   const layerADesc = [
     scene.cinematicPrompt?.trim() ||
       `Original anime/movie-inspired transformative visuals matching the exact ${s.language} narration for "${scene.title}".`,
@@ -239,9 +265,16 @@ export function buildStandaloneScenePromptText(
     `Environment: ${scene.environment}`,
     `Lighting: ${scene.lighting}`,
     `Atmosphere: ${scene.atmosphere}`,
-    'Screen Share: Approximately 80–85% of the frame (dominant visual layer).',
-    'STRICT RULE: Do NOT recreate copyrighted footage shot-for-shot and do NOT include the KidZoro presenter or any talking-head window inside Layer A.',
-  ].join('\n');
+    '- Main cinematic visuals occupy approximately 80–85% of the vertical frame.',
+    '- No presenter inside the main cinematic visual.',
+    '- Keep the main visual clean and cinematic.',
+    showHostPip
+      ? `- The ${hostLabel} appears in the separate Section C PiP window (${pipLabel} corner, 15–20% of the screen).`
+      : '- This scene is explicitly configured with no presenter in frame.',
+    'STRICT RULE: Do NOT recreate copyrighted footage shot-for-shot.',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const cleanPresenterLayerPrompt = (() => {
     const raw = (scene.presenterPrompt || '').trim();
@@ -255,15 +288,22 @@ export function buildStandaloneScenePromptText(
         if (/^host\s+(spoken\s+)?dialogue\s*:/i.test(t)) return false;
         return true;
       })
-      .map((line) =>
-        s.language === 'Tamil' && safeNarration
-          ? line.replace(
+      .map((line) => {
+        const cleaned = showHostPip
+          ? line
+              .replace(/no presenter or host in (?:the )?frame\.?/gi, '')
+              .replace(/no presenter PiP required\.?/gi, '')
+              .replace(/pure cinematic B-roll\.?/gi, '')
+          : line;
+        return s.language === 'Tamil' && safeNarration
+          ? cleaned.replace(
               /((?:saying|speaks?|speaking|delivers?|delivering|lip-syncing|line|dialogue)[:\s]*["“])([^"”]{20,})(["”])/gi,
               (full, prefix: string, quoted: string, suffix: string) =>
                 /[\u0B80-\u0BFF]/.test(quoted) ? full : `${prefix}${safeNarration}${suffix}`
             )
-          : line
-      )
+          : cleaned;
+      })
+      .filter((l) => l.trim().length > 0)
       .join('\n')
       .trim();
     const spokenSync = safeNarration
@@ -272,34 +312,40 @@ export function buildStandaloneScenePromptText(
     return [filtered, spokenSync].filter(Boolean).join('\n\n');
   })();
 
-  const hostEnabled = s.includeHostTemplate !== false;
-  const hostLabel = profile.name?.trim() || 'KidZoro Host';
   const layerBDesc = !hostEnabled
-    ? 'Global Host Template is disabled for this project — generate main cinematic visual only without a presenter.'
-    : scene.compositionMode === 'cinematic_cutaway'
-      ? 'This scene is configured as pure cinematic B-roll (no presenter PiP required).'
+    ? 'Global Host Template is disabled for this project — generate main cinematic visual only.'
+    : hostPresence.isBrollOnly
+      ? 'This scene is explicitly set to Cinematic B-Roll Only — no presenter PiP window.'
       : [
-          `Presenter PiP Window Position: ${pipLabel}`,
-          `Presenter PiP Size: Approximately ${pipSize}% of the frame (15–20% target), rounded rectangular window with subtle red/blue/violet studio border.`,
+          `- The ${hostLabel} MUST be visibly present in a separate PiP window.`,
+          `- Position: ${pipLabel} corner.`,
+          `- Size: Approximately ${pipSize >= 15 && pipSize <= 20 ? `${pipSize}% (15–20% range)` : '15–20%'} of the screen.`,
+          `- Preserve the same host identity, outfit and appearance using the supplied reference photos (${photoCount > 0 ? `${photoCount} saved locally in Host Template — attach manually in Gemini` : 'upload in Host Template and attach manually in Gemini'}).`,
+          '- Host must visibly speak the scene\'s assigned narration.',
+          '- Include natural facial expressions, eye contact, blinking and conversational hand gestures where visible.',
+          '- Keep the PiP window visible throughout the scene unless a specific transition is necessary.',
+          '- Never replace the host with a random person or a different presenter.',
           `Studio Environment: ${profile.studioEnvironment}`,
           `Outfit: ${profile.signatureOutfit}`,
           profile.cameraFraming?.trim()
             ? `Camera Framing: ${profile.cameraFraming.trim()}`
-            : 'Framing: Clean chest-up talking-head studio shot with clear face visibility, natural speaking animation, and lip synchronization matching Section E.',
+            : 'Framing: Clean chest-up talking-head studio shot with clear face visibility.',
           profile.personalityStyle?.trim()
             ? `Personality & Presentation Style: ${profile.personalityStyle.trim()}`
             : '',
           '',
-          cleanPresenterLayerPrompt ? `Detailed Layer B Direction:\n${cleanPresenterLayerPrompt}` : '',
+          cleanPresenterLayerPrompt ? `Detailed Section C Direction:\n${cleanPresenterLayerPrompt}` : '',
         ]
           .filter(Boolean)
           .join('\n');
 
   const identityLock = !hostEnabled
     ? 'Host Template is disabled for this project. Do NOT insert a presenter or host identity lock.'
+    : hostPresence.isBrollOnly
+    ? 'This scene is explicitly set to Cinematic B-Roll Only — no host identity lock required.'
     : [
-        `PRIMARY FACIAL IDENTITY AUTHORITY: Attach ${photoCount > 0 ? `the approved ${hostLabel} portrait reference photo(s) (${photoCount} saved locally in Host Template)` : `your approved ${hostLabel} portrait reference photo`} as the ONLY authority for facial identity.`,
-        'SECONDARY GUIDE: Attach the Character Turnaround / Brand Board (KidZoro_Host_Character_Turnaround_Board.png) strictly for poses, expressions, body posture, camera angles, outfit, hand gestures, and studio setup.',
+        `MANUAL REFERENCE PHOTO ATTACHMENT: Locally stored host reference photos (${photoCount} saved in this browser) are NOT automatically attached to Gemini. Manually attach ${photoCount > 0 ? `your approved ${hostLabel} portrait reference photo(s)` : `your approved ${hostLabel} portrait reference photo`} as the ONLY authority for facial identity.`,
+        'SECONDARY GUIDE: Manually attach the Character Turnaround / Brand Board (KidZoro_Host_Character_Turnaround_Board.png) strictly for poses, expressions, body posture, camera angles, outfit, hand gestures, and studio setup.',
         `Permanent Host Description: ${profile.appearance}`,
         profile.additionalInstructions?.trim()
           ? `Additional Reusable Instructions: ${profile.additionalInstructions.trim()}`
@@ -365,12 +411,22 @@ export function buildStandaloneScenePromptText(
     `Aspect Ratio: ${s.aspectRatio}`,
     `Review Style: ${s.scriptStyle}`,
     '',
-    'SECTION B — MAIN CINEMATIC VISUAL, LAYER A (80–85% · NO PRESENTER)',
+    'SECTION B — MAIN CINEMATIC VISUAL (80–85%)',
     layerADesc,
     '',
-    'SECTION C — PERMANENT KIDZORO HOST, LAYER B (15–20% PiP)',
+    'SECTION C — PERMANENT KIDZORO HOST PiP (15–20%)',
     layerBDesc,
     '',
+    ...(() => {
+      if (!showHostPip) return [];
+      const check = validateHostPipPrompt(
+        `SECTION B — MAIN CINEMATIC VISUAL (80–85%)\n${layerADesc}\n\nSECTION C — PERMANENT KIDZORO HOST PiP (15–20%)\n${layerBDesc}`,
+        { hostPipEnabled: true, hostTemplateEnabled: true, position: pipPosition }
+      );
+      return check.valid
+        ? []
+        : ['HOST PiP VALIDATION WARNINGS:', ...check.errors.map((e) => `- ${e}`), ''];
+    })(),
     'SECTION D — STRICT SAME-PERSON IDENTITY LOCK',
     identityLock,
     '',

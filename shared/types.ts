@@ -397,16 +397,34 @@ export const DEFAULT_PRESENTER_PHOTOS: DefaultPresenterPhotoAsset[] = [
 
 export const COMPOSITION_LABELS: Record<CompositionMode, string> = {
   presenter_on_camera: 'Presenter Speaking (Full)',
-  presenter_split: 'Cinematic + Presenter PiP',
+  presenter_split: 'Host PiP Enabled',
   cinematic_cutaway: 'Cinematic B-Roll Only',
-  presenter_reaction: 'Presenter Reaction PiP',
+  presenter_reaction: 'Host Reaction PiP',
 };
 
-export function getRecommendedComposition(sceneNumber: number, _totalScenes: number): CompositionMode {
-  // Default format: 80–85% cinematic main visual with 15–20% presenter PiP window.
-  // Never force full-screen presenter by default.
+/**
+ * Resolves a scene's effective host-presence mode.
+ * Default is ALWAYS Host PiP enabled ('presenter_split', presenterRequired: true)
+ * unless the user explicitly selected 'cinematic_cutaway' or set presenterRequired: false.
+ */
+export function resolveSceneHostPresence(
+  scene?: Pick<Scene, 'compositionMode' | 'presenterRequired'> | null
+): { compositionMode: CompositionMode; presenterRequired: boolean; isBrollOnly: boolean } {
+  if (!scene) {
+    return { compositionMode: 'presenter_split', presenterRequired: true, isBrollOnly: false };
+  }
+  if (scene.compositionMode === 'cinematic_cutaway' || scene.presenterRequired === false) {
+    return { compositionMode: 'cinematic_cutaway', presenterRequired: false, isBrollOnly: true };
+  }
+  const mode: CompositionMode = scene.compositionMode || 'presenter_split';
+  return { compositionMode: mode, presenterRequired: true, isBrollOnly: false };
+}
+
+export function getRecommendedComposition(_sceneNumber: number, _totalScenes: number): CompositionMode {
+  // Default format for every scene across all projects & categories:
+  // 80–85% main cinematic visual with mandatory 15–20% KidZoro Host PiP window.
+  void _sceneNumber;
   void _totalScenes;
-  if (sceneNumber % 5 === 0) return 'presenter_reaction';
   return 'presenter_split';
 }
 
@@ -726,11 +744,73 @@ export interface PromptValidationReport {
   warnings: string[];
 }
 
+export interface HostPipValidationOptions {
+  hostPipEnabled: boolean;
+  hostTemplateEnabled?: boolean;
+  position?: PresenterPosition;
+}
+
+const HOST_PROHIBITION_PATTERNS: Array<{ re: RegExp; label: string }> = [
+  { re: /\bno\s+presenter\s+or\s+host\s+in\s+(?:the\s+)?frame\b/i, label: '"No presenter or host in frame"' },
+  { re: /\bno\s+presenter\s+pip\s+required\b/i, label: '"No presenter PiP required"' },
+  { re: /\bpure\s+cinematic\s+b-?roll\b/i, label: '"Pure cinematic B-roll"' },
+  { re: /\bno\s+presenter\s+or\s+host\s+in\s+any\s+part\b/i, label: '"No presenter or host in any part"' },
+  { re: /\bno\s+host\s+clip\s+is\s+required\b/i, label: '"No host clip is required"' },
+  { re: /\bwithout\s+a\s+presenter\b/i, label: '"without a presenter"' },
+];
+
+/**
+ * Validates that a Host PiP-enabled prompt explicitly requires the KidZoro Host in a PiP window,
+ * specifies position and approximate size, and contains no contradictory instructions forbidding the host.
+ */
+export function validateHostPipPrompt(
+  promptText: string,
+  options: HostPipValidationOptions
+): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (!options.hostPipEnabled || options.hostTemplateEnabled === false) {
+    return { valid: true, errors };
+  }
+  const text = (promptText || '').trim();
+  if (!text) {
+    return { valid: false, errors: ['Prompt is empty — Host PiP instructions are missing.'] };
+  }
+
+  for (const { re, label } of HOST_PROHIBITION_PATTERNS) {
+    if (re.test(text)) {
+      errors.push(`Contradictory instruction found while Host PiP is enabled: ${label}.`);
+    }
+  }
+
+  const lower = text.toLowerCase();
+  const hasHostRequirement =
+    (lower.includes('section c') || lower.includes('permanent kidzoro host') || lower.includes('host pip')) &&
+    (lower.includes('must be visibly present') || lower.includes('visibly present') || lower.includes('required') || lower.includes('pip window'));
+  if (!hasHostRequirement) {
+    errors.push('Section C must explicitly require the KidZoro Host in a separate PiP window.');
+  }
+
+  const pos = options.position || 'top_right';
+  const expectedCorner = pos.replace('_', '-');
+  const hasCorner = lower.includes(expectedCorner) || lower.includes(expectedCorner.replace('-', ' ')) || lower.includes('top-right') || lower.includes('top right');
+  if (!hasCorner) {
+    errors.push(`Host PiP position (${expectedCorner} corner) must be explicitly specified.`);
+  }
+
+  const hasSize = /15[–\-]20\s*%|approximately\s+\d+\s*%/i.test(text);
+  if (!hasSize) {
+    errors.push('Host PiP approximate size (15–20% of the screen) must be specified.');
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
 export function validateGeminiPrompt(
   promptText: string,
-  layer: 'main' | 'host',
-  settings: Pick<ReviewSettings, 'aspectRatio' | 'geminiWorkflow' | 'clipDurationSeconds'>,
-  referencePhotoCount = 0
+  layer: 'main' | 'host' | 'combined',
+  settings: Pick<ReviewSettings, 'aspectRatio' | 'geminiWorkflow' | 'clipDurationSeconds' | 'includeHostTemplate'>,
+  referencePhotoCount = 0,
+  hostOptions?: HostPipValidationOptions
 ): PromptValidationReport {
   const text = (promptText || '').trim();
   const warnings: string[] = [];
@@ -744,8 +824,8 @@ export function validateGeminiPrompt(
   // Strip Tamil narration reference line from word-count/English heuristic checks
   const bodyWithoutQuotes = text.replace(/Spoken line for natural lip-sync[^"\n]*["“][^"”]*["”]/gi, '').trim();
   const wordCount = bodyWithoutQuotes.split(/\s+/).filter(Boolean).length;
-  const maxWords = layer === 'main' ? 145 : 190;
-  if (wordCount > maxWords) {
+  const maxWords = layer === 'main' ? 145 : layer === 'host' ? 240 : 420;
+  if (layer !== 'combined' && wordCount > maxWords) {
     warnings.push(
       `Prompt is long (${wordCount} words). Simplify to under ${maxWords} words for cleaner ${spec.shortLabel} output.`
     );
@@ -791,10 +871,26 @@ export function validateGeminiPrompt(
   }
 
   if (layer === 'main') {
-    if (/\b(kidzoro host|presenter pip|talking[- ]head presenter|include the host)\b/.test(lower.replace(/no presenter|without presenter|no kidzoro presenter/g, ''))) {
-      warnings.push('Layer A should contain NO presenter or host — keep host strictly in Layer B.');
+    const cleanedMain = lower.replace(/no presenter|without presenter|no kidzoro presenter|free of embedded presenter footage|separate section c pip window|kidzoro host appears in the separate section c pip window/g, '');
+    if (/\b(kidzoro host|presenter pip|talking[- ]head presenter|include the host)\b/.test(cleanedMain)) {
+      warnings.push('Section B main cinematic visual should stay clean — place the KidZoro Host strictly in the Section C PiP window.');
     }
-  } else {
+    if (hostOptions?.hostPipEnabled && hostOptions?.hostTemplateEnabled !== false) {
+      for (const { re, label } of HOST_PROHIBITION_PATTERNS) {
+        if (re.test(text)) {
+          warnings.push(`Contradictory instruction in Section B while Host PiP is enabled: ${label}.`);
+        }
+      }
+    }
+  } else if (layer === 'host') {
+    if (hostOptions?.hostPipEnabled !== false && settings.includeHostTemplate !== false) {
+      const pipCheck = validateHostPipPrompt(text, {
+        hostPipEnabled: true,
+        hostTemplateEnabled: true,
+        position: hostOptions?.position || 'top_right',
+      });
+      warnings.push(...pipCheck.errors);
+    }
     if (spec.referenceImageDurationHint && referencePhotoCount > 0 && clipSec !== spec.referenceImageDurationHint) {
       warnings.push(
         `${spec.shortLabel} reference-image workflows typically require ${spec.referenceImageDurationHint}s clips (currently ${clipSec}s).`
@@ -802,11 +898,16 @@ export function validateGeminiPrompt(
     }
     if (referencePhotoCount > spec.maxReferenceImages) {
       warnings.push(
-        `${spec.shortLabel} accepts up to ${spec.maxReferenceImages} reference images per generation — attach your top ${spec.maxReferenceImages} saved host images (Portrait #1 first).`
+        `${spec.shortLabel} accepts up to ${spec.maxReferenceImages} reference images per generation — attach your top ${spec.maxReferenceImages} saved host images manually (Portrait #1 first).`
       );
     }
     if (referencePhotoCount === 0) {
-      warnings.push('Upload saved host reference photos in Settings — text alone cannot guarantee exact facial likeness.');
+      warnings.push('Upload saved host reference photos in Host Template — text alone cannot guarantee exact facial likeness.');
+    }
+  } else if (layer === 'combined') {
+    if (hostOptions?.hostPipEnabled && hostOptions?.hostTemplateEnabled !== false) {
+      const pipCheck = validateHostPipPrompt(text, hostOptions);
+      warnings.push(...pipCheck.errors);
     }
   }
 

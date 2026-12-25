@@ -22,7 +22,9 @@ import {
   getExpectedSceneCount,
   PRESENTER_POSITION_LABELS,
   resolveClipDuration,
+  resolveSceneHostPresence,
   resolveWorkflowSpec,
+  validateHostPipPrompt,
   type CompositionMode,
   type Scene,
 } from '../../shared/types.ts';
@@ -174,6 +176,28 @@ export function SceneBreakdownPage() {
       pushToast('Generate a prompt for this scene before approving it.', 'info');
       return;
     }
+    const hostPresence = resolveSceneHostPresence(scene);
+    const hostTemplateOn = activeProject.reviewSettings.includeHostTemplate !== false;
+    if (hostTemplateOn && !hostPresence.isBrollOnly) {
+      const combined = [
+        scene.cinematicPrompt || scene.videoPrompt || '',
+        scene.presenterPrompt || '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const pipCheck = validateHostPipPrompt(combined, {
+        hostPipEnabled: true,
+        hostTemplateEnabled: true,
+        position: scene.presenterPosition || activePipConfig.position,
+      });
+      if (!pipCheck.valid) {
+        pushToast(
+          `Cannot approve Scene ${String(scene.sceneNumber).padStart(2, '0')} yet: ${pipCheck.errors[0]} Regenerate or switch this scene to Cinematic B-Roll Only.`,
+          'error'
+        );
+        return;
+      }
+    }
     try {
       await updateScene({ ...scene, promptMarkedGenerated: true });
       const nextScene = orderedScenes[idx + 1];
@@ -185,6 +209,26 @@ export function SceneBreakdownPage() {
       );
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Unable to approve prompt.', 'error');
+    }
+  };
+
+  const handleSceneHostModeChange = async (scene: Scene, nextMode: 'host_pip' | 'broll') => {
+    const isBroll = nextMode === 'broll';
+    try {
+      await updateScene({
+        ...scene,
+        compositionMode: isBroll ? 'cinematic_cutaway' : 'presenter_split',
+        presenterRequired: !isBroll,
+        presenterPosition: scene.presenterPosition || activePipConfig.position || 'top_right',
+      });
+      pushToast(
+        isBroll
+          ? `Scene ${String(scene.sceneNumber).padStart(2, '0')} set to Cinematic B-Roll Only.`
+          : `Scene ${String(scene.sceneNumber).padStart(2, '0')} set to Host PiP Enabled.`,
+        'info'
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Unable to update scene host setting.', 'error');
     }
   };
 
@@ -427,13 +471,33 @@ export function SceneBreakdownPage() {
                   <h2 className="text-sm font-semibold text-[#F8FAFC] truncate">{scene.title}</h2>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  {scene.compositionMode && (
-                    <span
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-medium ${compositionBadgeClass(scene.compositionMode)}`}
-                    >
-                      {COMPOSITION_LABELS[scene.compositionMode]}
-                    </span>
-                  )}
+                  {(() => {
+                    const hostPresence = resolveSceneHostPresence(scene);
+                    return (
+                      <>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-medium ${compositionBadgeClass(hostPresence.compositionMode)}`}
+                        >
+                          {COMPOSITION_LABELS[hostPresence.compositionMode]}
+                        </span>
+                        <select
+                          aria-label={`Scene ${scene.sceneNumber} host presence`}
+                          value={hostPresence.isBrollOnly ? 'broll' : 'host_pip'}
+                          disabled={regenSceneId !== null || regenerating}
+                          onChange={(e) =>
+                            void handleSceneHostModeChange(
+                              scene,
+                              e.target.value === 'broll' ? 'broll' : 'host_pip'
+                            )
+                          }
+                          className="px-2 py-0.5 rounded bg-[#080A12] border border-slate-700/80 text-[10px] text-[#F8FAFC] cursor-pointer disabled:opacity-50"
+                        >
+                          <option value="host_pip">Host PiP (Default)</option>
+                          <option value="broll">Cinematic B-Roll Only</option>
+                        </select>
+                      </>
+                    );
+                  })()}
                   <span
                     className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${stateBadgeStyle(pState)}`}
                   >
